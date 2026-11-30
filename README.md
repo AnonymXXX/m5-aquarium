@@ -22,7 +22,7 @@ A neon line-art aquarium on an M5Stack CoreS3, fed from your phone: tilt the 3D 
 - 黑底霓虹线条，以后放上分光棱镜就是「全息」鱼缸。
 - 没连手机时，歪机身、摇一摇或点屏幕也能撒食（屏幕顶上会出现一个小鱼食罐）。
 
-<p align="center"><img src="docs/images/standalone.jpg" width="360" alt="不连手机，歪 CoreS3 自己倒鱼食，鱼游过来抢"><br>单机玩：歪 CoreS3 本身倒鱼食</p>
+<p align="center"><img src="docs/images/standalone.jpg" width="420" alt="不连手机时屏幕顶上有个小鱼食罐，缸里有鲨鱼、水母、海马、金鱼和霓虹灯鱼群"><br>单机玩：屏幕顶上有个小鱼食罐，歪 CoreS3 就能倒</p>
 
 **鱼食罐（网页，three.js）**
 - 3D 玻璃罐：透光玻璃、霓虹灯环、泛光、全息底座、赛博网格背景。
