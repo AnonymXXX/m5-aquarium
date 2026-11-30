@@ -1,0 +1,40 @@
+// Static set dressing and ambient effects: water surface, sand, seaweed, coral,
+// anemone, shells, rising bubbles and surface ripples.
+#pragma once
+#include <M5Unified.h>
+#include "config.h"
+
+// Seaweed stalks: x, segment count, sway phase. The seahorse curls its tail around them.
+struct Stalk { float x; int segs; float ph; };
+constexpr int STALK_N = 3;
+constexpr Stalk STALKS[STALK_N] = {{24, 9, 0}, {38, 6, 1.3f}, {300, 11, 2.1f}};
+
+// Where segment `seg` of stalk `i` currently is (it sways with time).
+void stalkPoint(int i, int seg, float t, float &px, float &py);
+
+constexpr float ANEMONE_X = 100;  // home of the clownfish
+
+// Rings spreading on the water where food lands or the turtle breathes.
+class Ripples {
+ public:
+  void add(float x);
+  void update(float k);
+  void draw(M5Canvas &cv) const;
+
+ private:
+  struct Ring { float x, r, life; };
+  static constexpr int N = 10;
+  Ring rings_[N] = {};
+};
+
+class Scenery {
+ public:
+  void init();
+  void update(float k, float t);
+  void draw(M5Canvas &cv, float t) const;
+
+ private:
+  struct Bubble { float x, y, r, ph; };
+  static constexpr int BUBBLE_N = 7;
+  Bubble bubbles_[BUBBLE_N] = {};
+};

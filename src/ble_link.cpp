@@ -1,0 +1,60 @@
+#include "ble_link.h"
+#include <NimBLEDevice.h>
+#include "food.h"
+
+static const char *BLE_NAME = "Aquarium-S3";
+static const char *SVC_UUID = "a9a10001-7c3e-4f1a-9b8e-6d2f0c0a5e11";
+static const char *CHR_UUID = "a9a10002-7c3e-4f1a-9b8e-6d2f0c0a5e11";
+
+// NimBLE callbacks. They run on the BLE host task, so they only touch the
+// volatile / mutex-guarded fields of BleLink.
+class BleCallbacks : public NimBLEServerCallbacks, public NimBLECharacteristicCallbacks {
+ public:
+  explicit BleCallbacks(BleLink &link) : link_(link) {}
+
+  void onConnect(NimBLEServer *) override { link_.connected_ = true; link_.connects_++; }
+  void onDisconnect(NimBLEServer *) override {
+    link_.connected_ = false;
+    link_.disconnects_++;
+    NimBLEDevice::startAdvertising();
+  }
+  void onWrite(NimBLECharacteristic *c) override {
+    std::string v = c->getValue();
+    if (v.size() >= 3 && (uint8_t)v[0] == 1) {
+      portENTER_CRITICAL(&link_.mux_);
+      link_.pending_ += (uint8_t)v[1];
+      link_.angle_ = (int8_t)v[2];
+      link_.msgs_++;
+      portEXIT_CRITICAL(&link_.mux_);
+    }
+  }
+
+ private:
+  BleLink &link_;
+};
+
+void BleLink::begin() {
+  static BleCallbacks callbacks(*this);  // lives as long as the BLE stack
+  NimBLEDevice::init(BLE_NAME);
+  NimBLEServer *srv = NimBLEDevice::createServer();
+  srv->setCallbacks(&callbacks, false);
+  NimBLEService *svc = srv->createService(SVC_UUID);
+  NimBLECharacteristic *chr = svc->createCharacteristic(CHR_UUID, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
+  chr->setCallbacks(&callbacks);
+  svc->start();
+  NimBLEAdvertising *adv = NimBLEDevice::getAdvertising();
+  adv->addServiceUUID(SVC_UUID);
+  adv->setScanResponse(true);  // name goes in the scan response: 128-bit UUID + name don't fit one packet
+  adv->start();
+}
+
+void BleLink::update(const Tick &tk, FoodPool &food) {
+  int n, ang;
+  portENTER_CRITICAL(&mux_);
+  n = pending_; pending_ = 0; ang = angle_;
+  portEXIT_CRITICAL(&mux_);
+  smoothAngle_ += (ang - smoothAngle_) * 0.3f;
+  float a = smoothAngle_ * DEG_TO_RAD;
+  for (int i = 0; i < n; i++)
+    food.spawn(160 + sinf(a) * 110 + frand(-12, 12), frand(-6, 4), sinf(a) * 0.8f + frand(-0.3f, 0.3f), frand(0.5f, 1.5f), tk.t);
+}

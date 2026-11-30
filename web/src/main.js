@@ -1,0 +1,98 @@
+// Wires the pieces together: tilt → physics → 3D, poured food → Bluetooth, label tap → connect.
+
+import * as THREE from 'three'
+import { createJarShape } from './physics/jar-shape.js'
+import { FoodSim } from './physics/food-sim.js'
+import { TiltInput } from './input/tilt.js'
+import { AquariumLink, landingAngle } from './link/aquarium-link.js'
+import { createCoords } from './render/coords.js'
+import { createStage } from './render/stage.js'
+import { createJarModel } from './render/jar-model.js'
+import { createFoodModel } from './render/food-model.js'
+import { createLabel } from './render/label.js'
+import { createBackdrop } from './render/backdrop.js'
+import { createDiagnostics } from './ui/diagnostics.js'
+
+const TAP_SLOP_PX = 12
+const STEP_MS = 1000 / 60
+
+const canvas = document.getElementById('c')
+const tilt = new TiltInput()
+const diagnostics = createDiagnostics(document.getElementById('diag'), { sensorAlive: () => tilt.sensorAlive() })
+const link = new AquariumLink()
+const shape = createJarShape()
+const sim = new FoodSim(shape, { onPour: () => link.addFood(1, landingAngle(tilt.value)) })
+
+let stage
+try {
+  stage = createStage(canvas, { width: 3.6, height: 4.7, focusY: 1.4 })
+} catch (e) {
+  diagnostics.fatal('这个浏览器打不开 3D（WebGL）：' + e.message)
+  throw e
+}
+const coords = createCoords(shape)
+const jar = createJarModel(coords)
+const food = createFoodModel(coords)
+const label = createLabel(coords)
+const backdrop = createBackdrop()
+jar.group.add(food.group, label.mesh)
+stage.scene.add(jar.group, backdrop.group)
+
+// ---------- Tapping the label connects to the aquarium ----------
+let press = null // { x, y } while a press started on the label
+let connect = () => link.connect()
+canvas.addEventListener('pointerdown', (e) => {
+  try { canvas.setPointerCapture(e.pointerId) } catch {}
+  press = label.hit(e.clientX, e.clientY, stage.camera) ? { x: e.clientX, y: e.clientY } : null
+  TiltInput.requestPermission()
+  keepScreenOn()
+})
+canvas.addEventListener('pointerup', (e) => {
+  const tapped = press && Math.hypot(e.clientX - press.x, e.clientY - press.y) < TAP_SLOP_PX && label.hit(e.clientX, e.clientY, stage.camera)
+  press = null
+  if (tapped && (link.state === 'idle' || link.state === 'err')) connect()
+})
+canvas.addEventListener('pointercancel', () => { press = null })
+
+// ---------- Keep the screen on while feeding ----------
+let wakeLock = null
+async function keepScreenOn() {
+  if (!('wakeLock' in navigator) || wakeLock) return
+  try {
+    wakeLock = await navigator.wakeLock.request('screen')
+    wakeLock.addEventListener('release', () => { wakeLock = null })
+  } catch {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && link.connected) keepScreenOn() })
+
+// ---------- Frame loop: fixed 60 Hz physics, render at display rate ----------
+let last = 0, backlog = 0, frame = 0
+function loop(t) {
+  backlog = Math.min(backlog + (t - (last || t)), 100)
+  last = t
+  while (backlog >= STEP_MS) {
+    sim.step(tilt.update(), t)
+    backlog -= STEP_MS
+  }
+  if (tilt.sensorAlive()) diagnostics.hide()
+  link.setAngle(landingAngle(tilt.value))
+
+  const sec = t / 1000
+  jar.group.rotation.y = Math.sin(sec * 0.35) * 0.22 // a slow sway shows off the 3D
+  jar.update(sim.lidOpen, sim.lidSide, sec)
+  food.update(sim.particles)
+  backdrop.update(sec)
+  if ((frame++ & 1) === 0) label.draw(link, !!press, t) // label animations at ~30 fps
+  stage.render()
+  requestAnimationFrame(loop)
+}
+requestAnimationFrame(loop)
+
+// Test hooks, only with ?debug in the URL.
+if (new URLSearchParams(location.search).has('debug')) {
+  window.__jar = {
+    sim, tilt, link, THREE,
+    stubConnect(fn) { connect = fn },
+    labelScreen: () => label.screenCenter(stage.camera),
+  }
+}

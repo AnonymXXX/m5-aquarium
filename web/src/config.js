@@ -1,0 +1,34 @@
+// All tunable values in one place.
+
+/** Bluetooth contract with the aquarium firmware (see firmware `src/ble_link.cpp`). */
+export const BLE = {
+  deviceName: 'Aquarium-S3',
+  service: 'a9a10001-7c3e-4f1a-9b8e-6d2f0c0a5e11',
+  characteristic: 'a9a10002-7c3e-4f1a-9b8e-6d2f0c0a5e11',
+  /** How often queued food is flushed to the aquarium. */
+  flushMs: 100,
+  /** Heartbeat interval when nothing is being poured. */
+  heartbeatMs: 1000,
+  /** Consecutive failed writes before the link is treated as lost. */
+  maxWriteFails: 2,
+}
+
+export const JAR = {
+  /** Pieces of food in a full jar (fills the body to about 2/3). */
+  capacity: 100,
+  /** The jar turns this many times faster than the phone, so ~55° of phone tilt starts pouring. */
+  tiltGain: 1.8,
+  /** Lid starts opening past this tilt (degrees) and is fully open ~18° later. */
+  lidOpenFrom: 10,
+  /** Auto refill: jar upright (within this many degrees) and lid closed for `refillDelayFrames`. */
+  refillUprightDeg: 15,
+  refillDelayFrames: 60,
+  /** Don't refill until this long after the last piece left the jar. */
+  refillAfterPourMs: 1200,
+  /** Pieces added per physics frame while refilling (60 frames/s). */
+  refillRate: 0.5,
+}
+
+export const FOOD_COLORS = ['#ff6a2b', '#ffb020', '#ffd84a', '#5fe36b', '#ff4d6d', '#e08a45']
+
+export const NEON = { cyan: 0x3ff6ff, magenta: 0xff2bd6, purple: 0xa04dff, label: '#ffd84a' }

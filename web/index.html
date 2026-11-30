@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>鱼食罐</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #fff; overflow: hidden; overscroll-behavior: none;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; -webkit-user-select: none; user-select: none; }
+  #c { position: fixed; inset: 0; width: 100vw; height: 100vh; touch-action: none; display: block; }
+  #diag { position: fixed; left: 20px; right: 20px; top: calc(20px + env(safe-area-inset-top)); font-size: 12px; line-height: 1.6;
+    color: #ff7a14; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
+</style>
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="diag" hidden></div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
