@@ -1,8 +1,6 @@
 // Maps the physics cross-section (pixels, y down) to 3D (jar radius 1, base at y = 0, y up),
 // and exposes the jar's 3D dimensions used by the models.
 
-import { smoothstep } from '../math.js'
-
 export const GLASS_THICKNESS = 0.035
 
 export function createCoords(shape) {
@@ -19,14 +17,10 @@ export function createCoords(shape) {
     mouth: y(shape.mouthY),
     exit: y(shape.exitY),
   }
-  const shoulderStart = h.shoulder - 0.08
+  const shoulderStart = y(shape.shoulderStartY)
 
-  /** Outer radius of the bottle at height `hy` (the sloped shoulder is eased at both ends). */
-  const outerRadiusAt = (hy) => {
-    if (hy <= shoulderStart) return bodyR
-    if (hy >= h.neck) return neckR
-    return bodyR + (neckR - bodyR) * smoothstep((hy - shoulderStart) / (h.neck - shoulderStart))
-  }
+  /** Outer radius of the bottle at height `hy`: the same profile the physics walls follow. */
+  const outerRadiusAt = (hy) => shape.halfWidthAt(shape.bot - hy / scale) * scale
 
   return {
     scale, x, y, bodyR, neckR, rimR, h, shoulderStart,

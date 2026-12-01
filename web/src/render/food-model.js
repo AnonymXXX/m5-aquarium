@@ -56,11 +56,14 @@ export function createFoodModel(c) {
         put(p.seed, x, y, exitDepth.get(p), p.tumbleX, p.tumbleY, p.spin)
         continue
       }
-      const { ra, lim } = depthLimit(x, y)
+      // The physics walls are the outer glass surface; pull pieces in past the glass thickness.
+      const { ra } = depthLimit(x, y)
+      const x1 = clamp(x, -ra, ra)
+      const { lim } = depthLimit(x1, y)
       const z = (p.depth * 2 - 1) * lim * 0.9
       exitDepth.set(p, z)
-      put(p.seed, x, y, z, p.tumbleX, p.tumbleY, p.spin)
-      const x2 = clamp(x + (p.depth - 0.5) * r * 1.2, -ra, ra)
+      put(p.seed, x1, y, z, p.tumbleX, p.tumbleY, p.spin)
+      const x2 = clamp(x1 + (p.depth - 0.5) * r * 1.2, -ra, ra)
       const lim2 = depthLimit(x2, y).lim
       const z2 = clamp(-z * 0.75 - Math.sign(z || 1) * lim2 * 0.35, -lim2 * 0.9, lim2 * 0.9)
       put(p.seed + 5, x2, y + r * 0.15, z2, p.tumbleY, p.tumbleX, -p.spin)

@@ -3,7 +3,7 @@
 // and it reports pieces that leave through the mouth via `onPour`.
 
 import { JAR } from '../config.js'
-import { clamp, wrap180, DEG } from '../math.js'
+import { clamp, wrap180, smoothstep, DEG } from '../math.js'
 
 const GRAVITY = 0.45
 const DAMPING = 0.985
@@ -39,6 +39,7 @@ export class FoodSim {
     this.uprightFrames = 0
     this.refillCredit = 0
     this.lastPourAt = -Infinity
+    this.neckCredit = 0 // pieces currently allowed through the neck
     this.fillInstantly()
   }
 
@@ -80,10 +81,12 @@ export class FoodSim {
     const tilt = wrap180(tiltDeg)
     this.updateGravityAndLid(tilt)
     this.refill(tilt, now)
+    this.meterNeck(tilt)
     this.integrate()
     for (let i = 0; i < SOLVER_ITERATIONS; i++) {
       this.separate()
       for (const p of this.particles) if (!p.out) this.collideWithJar(p, now)
+      for (const p of this.particles) if (!p.out) this.gateNeck(p)
     }
     this.deriveVelocities()
     this.dropFarAway()
@@ -113,6 +116,26 @@ export class FoodSim {
     p.y = exitY + this.r + 2
     p.vy = 2
     this.particles.push(p)
+  }
+
+  /** Food trickles out like through a narrow neck: earn passes at a rate set by how far the jar is tipped. */
+  meterNeck(tilt) {
+    const jarDeg = Math.abs(clamp(tilt * JAR.tiltGain, -180, 180))
+    if (this.lidOpen < 0.5 || jarDeg < JAR.pourFromDeg) { this.neckCredit = Math.min(this.neckCredit, 1); return }
+    const u = smoothstep(clamp((jarDeg - JAR.pourFromDeg) / (170 - JAR.pourFromDeg), 0, 1))
+    const perSecond = JAR.pourMin + (JAR.pourMax - JAR.pourMin) * u
+    // Uneven earning makes pieces come out in small irregular clumps instead of a metronome.
+    this.neckCredit = Math.min(this.neckCredit + (perSecond / 60) * (0.3 + 1.4 * Math.random()), 2)
+  }
+
+  /** A piece may move up from the body into the neck only with a pass; otherwise it waits at the funnel. */
+  gateNeck(p) {
+    const { neckBot } = this.shape
+    if (p.y >= neckBot) { p.inNeck = false; return }
+    if (p.inNeck) return
+    if (p.py < neckBot) { p.inNeck = true; return } // came in from above (refill)
+    if (this.neckCredit >= 1) { this.neckCredit -= 1; p.inNeck = true; return }
+    p.y = neckBot + 0.01
   }
 
   integrate() {
@@ -188,7 +211,7 @@ export class FoodSim {
 
 function newParticle() {
   return {
-    x: 0, y: 0, px: 0, py: 0, vx: 0, vy: 0, out: false,
+    x: 0, y: 0, px: 0, py: 0, vx: 0, vy: 0, out: false, inNeck: false,
     seed: (Math.random() * 24) | 0, depth: Math.random(), spin: Math.random() * Math.PI * 2,
     tumbleX: Math.random() * Math.PI, tumbleY: Math.random() * Math.PI,
   }

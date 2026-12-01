@@ -44,8 +44,22 @@ export function createJarModel(c) {
   const pedestal = createPedestal()
   group.add(lid.pivot, pedestal.group)
 
+  // Invisible cylinder over body, neck and lid: tapping anywhere on the jar hits it.
+  const top = c.h.exit + 0.25
+  const hitArea = new THREE.Mesh(new THREE.CylinderGeometry(c.bodyR * 1.05, c.bodyR * 1.05, top, 24), new THREE.MeshBasicMaterial())
+  hitArea.position.y = top / 2
+  hitArea.visible = false
+  group.add(hitArea)
+  const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2()
+
   return {
     group,
+    /** Screen-space hit test against the whole jar. */
+    hit(clientX, clientY, camera) {
+      ndc.set((clientX / window.innerWidth) * 2 - 1, -(clientY / window.innerHeight) * 2 + 1)
+      raycaster.setFromCamera(ndc, camera)
+      return raycaster.intersectObject(hitArea, false).length > 0
+    },
     /** @param {number} open 0..1  @param {number} side +1 pours right, -1 left  @param {number} sec */
     update(open, side, sec) {
       lid.set(open, side)

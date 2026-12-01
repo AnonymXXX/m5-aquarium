@@ -1,6 +1,11 @@
 // The jar's 2D cross-section in "physics pixels" (y grows downward).
 // Body + sloped shoulder + neck: the slope lets the last pieces slide out instead of
-// getting stuck in square shoulder corners.
+// getting stuck in square shoulder corners. The 3D glass is lathed from `halfWidthAt`,
+// so food in the physics never sits outside the glass you see.
+
+import { smoothstep } from '../math.js'
+
+const SHOULDER_STEPS = 8
 
 /**
  * @typedef {[number, number]} Point
@@ -24,9 +29,26 @@ export function createJarShape({ width = 240, centerX = 200, bottom = 640 } = {}
   const exitY = mouthY - rimH // food leaves the jar past the top of the rim
   const left = cx - bw / 2
   const right = cx + bw / 2
+  const shoulderStartY = shoulderY + bw * 0.04 // the curve eases in a little below the shoulder ring
+
+  /** Half the jar's outer width at height `py`: body, eased shoulder, then neck. */
+  const halfWidthAt = (py) => {
+    if (py >= shoulderStartY) return bw / 2
+    if (py <= neckBot) return neckHalf
+    return bw / 2 + (neckHalf - bw / 2) * smoothstep((shoulderStartY - py) / (shoulderStartY - neckBot))
+  }
+  /** Shoulder points from the neck down to the body, on the side `sign` (-1 left, +1 right). */
+  const shoulder = (sign) => {
+    const pts = []
+    for (let i = 0; i <= SHOULDER_STEPS; i++) {
+      const py = neckBot + ((shoulderStartY - neckBot) * i) / SHOULDER_STEPS
+      pts.push([cx + sign * halfWidthAt(py), py])
+    }
+    return pts
+  }
 
   /** @type {Point[]} outline, open at the mouth; bottom corners approximated by short segments */
-  const outline = [[cx - neckHalf, exitY], [cx - neckHalf, neckBot], [left, shoulderY], [left, bot - cornerR]]
+  const outline = [[cx - neckHalf, exitY], ...shoulder(-1), [left, bot - cornerR]]
   for (let i = 1; i < 6; i++) {
     const a = Math.PI - (i * Math.PI) / 12
     outline.push([left + cornerR + cornerR * Math.cos(a), bot - cornerR + cornerR * Math.sin(a)])
@@ -36,7 +58,7 @@ export function createJarShape({ width = 240, centerX = 200, bottom = 640 } = {}
     const a = Math.PI / 2 - (i * Math.PI) / 12
     outline.push([right - cornerR + cornerR * Math.cos(a), bot - cornerR + cornerR * Math.sin(a)])
   }
-  outline.push([right, bot - cornerR], [right, shoulderY], [cx + neckHalf, neckBot], [cx + neckHalf, exitY])
+  outline.push([right, bot - cornerR], ...shoulder(1).reverse(), [cx + neckHalf, exitY])
 
   const center = [cx, (shoulderY + bot) / 2]
   /** @returns {Wall} */
@@ -52,7 +74,8 @@ export function createJarShape({ width = 240, centerX = 200, bottom = 640 } = {}
 
   return {
     width: bw, rimH, neckHalf, neckH, shoulderH, bodyH, cornerR,
-    cx, bot, shoulderY, neckBot, mouthY, exitY, left, right,
+    cx, bot, shoulderY, shoulderStartY, neckBot, mouthY, exitY, left, right,
+    halfWidthAt,
     outline,
     openWalls,
     closedWalls: openWalls.concat([lidWall]),

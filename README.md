@@ -26,8 +26,8 @@ A neon line-art aquarium on an M5Stack CoreS3, fed from your phone: tilt the 3D 
 
 **鱼食罐（网页，three.js）**
 - 3D 玻璃罐：透光玻璃、霓虹灯环、泛光、全息底座、赛博网格背景。
-- 歪手机就倒，盖子自动翻开；立起来自动装满（一罐装到 2/3）。
-- 罐子上的「鱼食」标签就是连接按钮，下面一行显示连接状态；鱼缸重启后自动重连。
+- 歪手机就倒，盖子自动翻开；瓶口一次只漏几粒，歪得越狠漏得越快，一满罐倒空约 8 秒；立起来自动装满（一罐装到 2/3）。
+- 点罐子任意位置就连接鱼缸，「鱼食」标签下面一行显示连接状态；鱼缸重启后自动重连。
 - 只能歪手机倒；读不到传感器时会显示原因。
 
 ## 需要的东西
@@ -46,7 +46,7 @@ web/                                   鱼食罐网页（纯静态，ES modules�
   src/
     config.js                          可调参数：容量、颜色、蓝牙 UUID…
     physics/jar-shape.js               罐子剖面和墙
-    physics/food-sim.js                鱼食 2D 物理：倾倒、盖子、自动装满
+    physics/food-sim.js                鱼食 2D 物理：倾倒、瓶口限流、盖子、自动装满
     input/tilt.js                      手机倾斜 → 一个角度
     link/aquarium-link.js              Web Bluetooth：连接、重连、发送队列
     render/                            three.js：舞台、玻璃罐、鱼食、标签、背景
@@ -97,7 +97,7 @@ python3 -m http.server 8000
 
 电脑上打开 `http://localhost:8000`（localhost 也算安全页面）。加 `?debug` 会在 `window.__jar` 暴露内部对象，方便在控制台里测。
 
-用手机：Chrome 打开网页 → 点罐子上的「鱼食」标签 → 选 `Aquarium-S3` → 歪手机倒。
+用手机：Chrome 打开网页 → 点一下罐子 → 选 `Aquarium-S3` → 歪手机倒。
 
 ## 蓝牙协议
 

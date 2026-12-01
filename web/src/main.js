@@ -1,4 +1,4 @@
-// Wires the pieces together: tilt → physics → 3D, poured food → Bluetooth, label tap → connect.
+// Wires the pieces together: tilt → physics → 3D, poured food → Bluetooth, jar tap → connect.
 
 import * as THREE from 'three'
 import { createJarShape } from './physics/jar-shape.js'
@@ -38,17 +38,17 @@ const backdrop = createBackdrop()
 jar.group.add(food.group, label.mesh)
 stage.scene.add(jar.group, backdrop.group)
 
-// ---------- Tapping the label connects to the aquarium ----------
-let press = null // { x, y } while a press started on the label
+// ---------- Tapping the jar connects to the aquarium ----------
+let press = null // { x, y } while a press started on the jar
 let connect = () => link.connect()
 canvas.addEventListener('pointerdown', (e) => {
   try { canvas.setPointerCapture(e.pointerId) } catch {}
-  press = label.hit(e.clientX, e.clientY, stage.camera) ? { x: e.clientX, y: e.clientY } : null
+  press = jar.hit(e.clientX, e.clientY, stage.camera) ? { x: e.clientX, y: e.clientY } : null
   TiltInput.requestPermission()
   keepScreenOn()
 })
 canvas.addEventListener('pointerup', (e) => {
-  const tapped = press && Math.hypot(e.clientX - press.x, e.clientY - press.y) < TAP_SLOP_PX && label.hit(e.clientX, e.clientY, stage.camera)
+  const tapped = press && Math.hypot(e.clientX - press.x, e.clientY - press.y) < TAP_SLOP_PX && jar.hit(e.clientX, e.clientY, stage.camera)
   press = null
   if (tapped && (link.state === 'idle' || link.state === 'err')) connect()
 })
@@ -91,8 +91,9 @@ requestAnimationFrame(loop)
 // Test hooks, only with ?debug in the URL.
 if (new URLSearchParams(location.search).has('debug')) {
   window.__jar = {
-    sim, tilt, link, THREE,
+    sim, tilt, link, THREE, food, coords,
     stubConnect(fn) { connect = fn },
     labelScreen: () => label.screenCenter(stage.camera),
+    jarHit: (x, y) => jar.hit(x, y, stage.camera),
   }
 }

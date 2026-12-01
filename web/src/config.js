@@ -27,6 +27,14 @@ export const JAR = {
   refillAfterPourMs: 1200,
   /** Pieces added per physics frame while refilling (60 frames/s). */
   refillRate: 0.5,
+  /**
+   * The neck lets food through a few pieces at a time, so a full jar takes ~8 s to empty.
+   * Pieces per second grows from `pourMin` once the jar itself is past `pourFromDeg`
+   * to `pourMax` when it is close to upside down.
+   */
+  pourFromDeg: 75,
+  pourMin: 2.5,
+  pourMax: 13,
 }
 
 export const FOOD_COLORS = ['#ff6a2b', '#ffb020', '#ffd84a', '#5fe36b', '#ff4d6d', '#e08a45']

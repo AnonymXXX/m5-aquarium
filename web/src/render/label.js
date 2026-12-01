@@ -1,5 +1,5 @@
-// The "鱼食" label wrapped around the jar. Its lower line shows the aquarium link status,
-// and tapping it is how the user connects: the label is the only UI on the page.
+// The "鱼食" label wrapped around the jar. Its lower line shows the aquarium link status;
+// tapping anywhere on the jar connects, so the label is the only UI on the page.
 
 import * as THREE from 'three'
 import { NEON } from '../config.js'
@@ -28,16 +28,8 @@ export function createLabel(c) {
   mesh.position.y = 0.62
   mesh.renderOrder = 6
 
-  const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2()
-
   return {
     mesh,
-    /** Screen-space hit test. */
-    hit(clientX, clientY, camera) {
-      ndc.set((clientX / window.innerWidth) * 2 - 1, -(clientY / window.innerHeight) * 2 + 1)
-      raycaster.setFromCamera(ndc, camera)
-      return raycaster.intersectObject(mesh, false).length > 0
-    },
     /** Where the label's centre is on screen (for tests). */
     screenCenter(camera) {
       const v = new THREE.Vector3(0, 0, radius).applyMatrix4(mesh.matrixWorld).project(camera)
