@@ -1,4 +1,6 @@
-// Neon line-art aquarium for M5Stack CoreS3.
+// Neon line-art aquarium for M5Stack CoreS3, plus a snowy night diorama (snow_scene.h).
+// - Two scenes, the aquarium and the snowy night: tap the near edge twice within 1 s to switch.
+//   The current scene is remembered; the aquarium pauses while the other one shows.
 // - Bright lines on black, meant to be viewed through a beam-splitter prism.
 // - Food comes from the phone (BLE), or from a tap on the far edge of the case / prism (tap.h):
 //   a pinch drops in at the surface.
@@ -29,6 +31,7 @@
 #include "proximity.h"
 #include "reef.h"
 #include "scenery.h"
+#include "snow_scene.h"
 #include "stats.h"
 #include "tap.h"
 #include "trace.h"
@@ -54,10 +57,21 @@ struct Aquarium {
   Scenery scenery;
   Ripples ripples;
   Stats stats;
+  SnowScene snow;
+  Preferences scenePrefs;
+  uint8_t scene = 0;    // SCENE_AQUARIUM / SCENE_SNOW
+  uint32_t nearTapAt = 0;  // last single tap on the near edge, for the double tap that switches
   float t = 0;          // animation clock (s)
   uint32_t lastMs = 0;
 };
 Aquarium aq;
+enum : uint8_t { SCENE_AQUARIUM, SCENE_SNOW, SCENE_N };
+
+void switchScene() {
+  aq.scene = (aq.scene + 1) % SCENE_N;
+  aq.scenePrefs.putUChar("id", aq.scene);
+  Serial.printf("[aquarium] scene %d\n", aq.scene);
+}
 
 void rebuildCrowd() {
   aq.crowd.clear();
@@ -69,7 +83,15 @@ void handleInput(const Tick &tk) {
   aq.pose.update(tk.now);  // tilt still sloshes sinking food; a jolt scares the puffer
   if (aq.tap.update(tk.now)) {
     TapSensor::Edge e = aq.tap.lastEdge(aq.pose.flipped());
-    if (e == TapSensor::FAR) {
+    if (e == TapSensor::NEAR) {
+      bool second = aq.nearTapAt && tk.now - aq.nearTapAt < 1000;
+      aq.nearTapAt = second ? 0 : tk.now;
+      if (second) { switchScene(); return; }
+    }
+    if (aq.scene == SCENE_SNOW) {
+      if (e == TapSensor::FAR) aq.snow.tapFar();
+      else if (e != TapSensor::NEAR) aq.snow.tapSide(e == TapSensor::LEFT ? -1 : 1);
+    } else if (e == TapSensor::FAR) {
       // Tapped on the far edge: a pinch of food drops in somewhere along the middle.
       float x = frand(90, W - 90);
       for (int i = 0; i < 4; i++)
@@ -94,6 +116,8 @@ void handleSerial(float t) {
     if (!strcmp(line, "reef")) aq.reef.print();
     else if (!strncmp(line, "near ", 5)) aq.prox.force(!strcmp(line + 5, "auto") ? -1 : atoi(line + 5));
     else if (!strncmp(line, "knock ", 6)) { char *e; float x = strtof(line + 6, &e); aq.fish.knock(x, strtof(e, nullptr), millis()); }
+    else if (!strcmp(line, "scene")) switchScene();
+    else if (!strcmp(line, "turn")) aq.snow.print();
     else if (!strcmp(line, "tapdbg")) aq.tap.debug();
     else if (!strncmp(line, "taplog ", 7)) aq.tap.setLog(atoi(line + 7) != 0);
     else if (!strcmp(line, "ps")) Serial.printf("[prox] raw=%d base=%d near=%d tapSamples=%lu flipped=%d\n", aq.prox.raw(), aq.prox.baseline(), aq.prox.near(), (unsigned long)aq.tap.samples(), aq.pose.flipped());
@@ -109,11 +133,13 @@ void handleSerial(float t) {
 }
 
 void simulate(const Tick &tk) {
-  aq.fish.setViewer(aq.prox.update(tk.now), tk.now);
+  bool near = aq.prox.update(tk.now);
   uint32_t epoch; int tz;
   if (aq.ble.takeTime(epoch, tz)) aq.reef.setTime(epoch, tz);
   aq.reef.update(tk.now);
-  aq.ble.update(tk, aq.food);
+  aq.ble.update(tk, aq.food);  // food poured in the snow scene waits above the tank
+  if (aq.scene == SCENE_SNOW) { aq.snow.update(tk, near); aq.stats.frame(false); return; }
+  aq.fish.setViewer(near, tk.now);
   aq.food.update(tk, aq.pose.tiltDeg(), aq.ripples);
 
   // The roster still sees last frame's crowd; fish then steer around a fresh one.
@@ -130,6 +156,11 @@ void simulate(const Tick &tk) {
 }
 
 void render(float t) {
+  if (aq.scene == SCENE_SNOW) {
+    aq.snow.draw(canvas, t);
+    canvas.pushSprite(0, 0);
+    return;
+  }
   canvas.fillScreen(TFT_BLACK);
   aq.far.draw(canvas, t);
   aq.scenery.draw(canvas, t, aq.reef);
@@ -201,6 +232,9 @@ void setup() {
   aq.far.init(now);
   aq.fish.init(now, aq.crowd, aq.visitors.present(), aq.reef);
   aq.scenery.init();
+  aq.snow.init();
+  aq.scenePrefs.begin("scene", false);
+  aq.scene = aq.scenePrefs.getUChar("id", SCENE_AQUARIUM) % SCENE_N;
   aq.ble.begin();
   Serial.printf("[aquarium] ble ready, free heap=%u\n", ESP.getFreeHeap());
   aq.lastMs = millis();
