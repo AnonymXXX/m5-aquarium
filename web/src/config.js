@@ -41,6 +41,11 @@ export const JAR = {
   pourMax: 13,
 }
 
-export const FOOD_COLORS = ['#ff6a2b', '#ffb020', '#ffd84a', '#5fe36b', '#ff4d6d', '#e08a45']
+/** Fish food colours per kind (render/food-model.js): sinking pellets, spirulina sticks, tropical flakes. */
+export const FOOD_COLORS = {
+  pellet: ['#e8612c', '#d9441f', '#f29a2e', '#b8532a', '#f2bf3a'],
+  stick: ['#5f9e3c', '#7fae45', '#3f7f3a', '#a7743a'],
+  flake: ['#e8392f', '#f5c33b', '#4cab4a', '#f07f26', '#e2557a', '#8fc64a'],
+}
 
 export const NEON = { cyan: 0x3ff6ff, magenta: 0xff2bd6, purple: 0xa04dff, label: '#ffd84a' }

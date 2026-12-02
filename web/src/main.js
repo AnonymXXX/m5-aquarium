@@ -13,7 +13,7 @@ import { createFoodModel } from './render/food-model.js'
 import { createLabel } from './render/label.js'
 import { createBackdrop } from './render/backdrop.js'
 import { createDiagnostics } from './ui/diagnostics.js'
-import { createArchive } from './ui/archive.js'
+import { createArchive, cachedResidentIds } from './ui/archive.js'
 
 const TAP_SLOP_PX = 12
 const STEP_MS = 1000 / 60
@@ -37,7 +37,9 @@ const coords = createCoords(shape)
 const jar = createJarModel(coords)
 const food = createFoodModel(coords)
 const label = createLabel(coords)
-const backdrop = createBackdrop()
+// Fish swimming far behind the jar: your residents once the archive has been read.
+const residents = cachedResidentIds()
+const backdrop = createBackdrop({ fish: residents.length ? residents : ['clownfish', 'angelfish', 'tang'] })
 jar.group.add(food.group, label.mesh)
 stage.scene.add(jar.group, backdrop.group)
 
@@ -71,7 +73,8 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 // ---------- Frame loop: fixed 60 Hz physics, render at display rate ----------
 let last = 0, backlog = 0, frame = 0
 function loop(t) {
-  backlog = Math.min(backlog + (t - (last || t)), 100)
+  const dt = Math.min(t - (last || t), 100)
+  backlog = Math.min(backlog + dt, 100)
   last = t
   while (backlog >= STEP_MS) {
     const value = tilt.update()
@@ -85,7 +88,7 @@ function loop(t) {
   jar.group.rotation.y = Math.sin(sec * 0.35) * 0.22 // a slow sway shows off the 3D
   jar.update(sim.lidOpen, sim.lidSide, sec)
   food.update(sim.particles)
-  backdrop.update(sec)
+  backdrop.update(sec, dt / 1000)
   if ((frame++ & 1) === 0) label.draw(link, !!press, t) // label animations at ~30 fps
   stage.render()
   requestAnimationFrame(loop)

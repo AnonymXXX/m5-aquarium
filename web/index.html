@@ -13,9 +13,28 @@
     color: #ff7a14; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
 
   /* 鱼的档案 (src/ui/archive.js) */
-  .arc-open { position: fixed; right: 16px; top: calc(16px + env(safe-area-inset-top)); z-index: 2; padding: 8px 14px;
-    font: inherit; font-size: 14px; color: #5ff3ff; background: rgba(3,5,14,.7); border: 1px solid rgba(95,243,255,.55);
-    border-radius: 999px; box-shadow: 0 0 10px rgba(95,243,255,.25); }
+  .arc-open { position: fixed; right: 14px; top: calc(14px + env(safe-area-inset-top)); z-index: 2;
+    display: flex; align-items: center; gap: 7px; padding: 6px 15px 6px 9px; font: inherit; font-size: 14px; letter-spacing: 1px;
+    color: #e9fcff; border: 1px solid transparent; border-radius: 999px;
+    background: linear-gradient(135deg, rgba(6,34,52,.72), rgba(26,8,44,.72)) padding-box,
+                linear-gradient(120deg, #5ff3ff, #a04dff 55%, #ff2bd6) border-box;
+    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+    box-shadow: 0 0 14px rgba(95,243,255,.28), 0 0 26px rgba(255,43,214,.12);
+    text-shadow: 0 0 8px rgba(95,243,255,.55); animation: arc-breathe 3.2s ease-in-out infinite;
+    transition: transform .12s ease; -webkit-tap-highlight-color: transparent; }
+  .arc-open:active { transform: scale(.95); }
+  .arc-icon { width: 30px; height: 21px; overflow: visible; fill: none; stroke: #ffa040; stroke-width: 1.5;
+    stroke-linejoin: round; stroke-linecap: round; filter: drop-shadow(0 0 2.5px rgba(255,140,40,.9)); }
+  .arc-icon .arc-stripe { stroke: #fff; filter: drop-shadow(0 0 2px #fff); }
+  .arc-icon .arc-eye { fill: #fff; stroke: none; }
+  .arc-icon .arc-bub { stroke: #8fe9ff; stroke-width: 1; filter: drop-shadow(0 0 2px #5ff3ff); animation: arc-bub 2.6s ease-in infinite; }
+  .arc-icon .b2 { animation-delay: 1.3s; }
+  .arc-tail { transform-origin: 9px 12px; animation: arc-swish 1.6s ease-in-out infinite; }
+  @keyframes arc-swish { 0%, 100% { transform: scaleX(1) rotate(-6deg); } 50% { transform: scaleX(.8) rotate(6deg); } }
+  @keyframes arc-bub { 0% { transform: translateY(4px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateY(-5px); opacity: 0; } }
+  @keyframes arc-breathe { 0%, 100% { box-shadow: 0 0 12px rgba(95,243,255,.25), 0 0 24px rgba(255,43,214,.1); }
+    50% { box-shadow: 0 0 18px rgba(95,243,255,.4), 0 0 32px rgba(255,43,214,.2); } }
+  @media (prefers-reduced-motion: reduce) { .arc-open, .arc-tail, .arc-icon .arc-bub { animation: none; } }
   .arc { position: fixed; inset: 0; z-index: 3; overflow-y: auto; -webkit-overflow-scrolling: touch; background: #000;
     padding: calc(12px + env(safe-area-inset-top)) max(16px, calc(50vw - 300px)) calc(28px + env(safe-area-inset-bottom)); box-sizing: border-box;
     font-size: 14px; line-height: 1.55; color: #cfe9f0; }

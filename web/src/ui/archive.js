@@ -7,12 +7,23 @@
 import { BLE } from '../config.js'
 import { HOME_KINDS, parseArchive } from '../link/archive.js'
 
+// A little neon line fish like the tank's, tail swishing, with two bubbles rising.
+const FISH_ICON = `<svg class="arc-icon" viewBox="0 0 34 24" aria-hidden="true">
+  <g class="arc-tail"><path d="M9 12 L2.5 6.5 L4.5 12 L2.5 17.5 Z"/></g>
+  <path d="M9 12 C12 5.5 21 4.5 26.5 9.2 C28 10.5 28 13.5 26.5 14.8 C21 19.5 12 18.5 9 12 Z"/>
+  <path class="arc-fin" d="M15 7.2 L18 3.5 L21 6.4"/>
+  <path class="arc-stripe" d="M17 6.4 C16 9.5 16 14.5 17 17.6"/>
+  <circle class="arc-eye" cx="23.3" cy="10.6" r="1.3"/>
+  <circle class="arc-bub b1" cx="31" cy="7" r="1.3"/><circle class="arc-bub b2" cx="32" cy="3" r="0.9"/>
+</svg>`
+
 const NAMES_KEY = 'fish-names'
 const CACHE_KEY = 'fish-archive'
 
 /** @param {HTMLElement} root  @param {import('../link/aquarium-link.js').AquariumLink} link */
 export function createArchive(root, link) {
-  const button = h('button', { class: 'arc-open', type: 'button' }, '鱼的档案')
+  const button = h('button', { class: 'arc-open', type: 'button', 'aria-label': '鱼的档案' })
+  button.innerHTML = FISH_ICON + '<span>鱼的档案</span>' // static markup, no user text
   const panel = h('section', { class: 'arc', hidden: '' })
   root.append(button, panel)
 
@@ -207,6 +218,11 @@ function portrait(s, hidden = false) {
 }
 
 // ---------- storage ----------
+
+/** Species living on the reef as of the last read (for the fish swimming in the background). */
+export function cachedResidentIds() {
+  return loadCache()?.a.species.filter((s) => s.home >= 0 && s.wants).map((s) => s.id) ?? []
+}
 
 function loadNames() {
   try { return JSON.parse(localStorage.getItem(NAMES_KEY)) || {} } catch { return {} }
