@@ -88,6 +88,8 @@ void FishTank::pickTarget(Fish &f, uint32_t now, const Crowd &crowd) const {
   float bx = f.x, by = f.y, bs = -1;
   // Decided once, so all candidates are home spots: home is usually not the emptiest water.
   bool goHome = f.home >= 0 && c.hab != H_HOST && (f.glow > 0 || frand(0, 1) < 0.55f);
+  int kidHome = f.role == R_KID ? reef_->kin(f.sp).home : -1;  // back to see where it grew up
+  if (kidHome >= 0 && (f.glow > 0 || frand(0, 1) < 0.5f)) goHome = true;
   // Darting fish already by their home keep hopping about instead of re-picking the same spot.
   if (goHome && c.hab == H_DART && f.glow <= 0 && fabsf(f.x - HOMES[f.home].x) < 60) goHome = false;
   for (int i = 0; i < 6; i++) {
@@ -114,7 +116,7 @@ void FishTank::pickTarget(Fish &f, uint32_t now, const Crowd &crowd) const {
       default: break;
     }
     if (goHome) {
-      reef_->homeSpot(f.home, ry, x, y);
+      reef_->homeSpot(kidHome >= 0 ? kidHome : f.home, ry, x, y);
       x = clampf(x, 40, W - 40);
       y = clampf(y, SURFACE_Y + 16, FLOOR_Y - ry - 2);
     }
@@ -145,16 +147,18 @@ static void ev(const Fish &f, const char *what, long detail = -1) {
 void FishTank::trace(uint32_t now) const {
   for (auto &f : fish_) {
     if (!f.on) continue;
-    Serial.printf("T %lu F %u %s %c %d %u %.0f %.0f %.2f %.2f %.0f %.0f %.2f %.1f %.1f %d %d %u %.2f\n", (unsigned long)now,
-                  f.uid, speciesOf(f).name, f.home >= 0 ? 'R' : 'V', f.home, f.state, f.x, f.y, f.vx, f.vy, f.tx, f.ty,
-                  f.face, f.sat, f.appetite, f.full, f.chasing, f.mode, f.puff);
+    static const char roles[] = "?SKMF";
+    char r = f.role ? roles[f.role] : (f.home >= 0 ? 'R' : 'V');
+    Serial.printf("T %lu F %u %s %c %d %u %.0f %.0f %.2f %.2f %.0f %.0f %.2f %.1f %.1f %d %d %u %.2f %u\n", (unsigned long)now,
+                  f.uid, speciesOf(f).name, r, f.home, f.state, f.x, f.y, f.vx, f.vy, f.tx, f.ty,
+                  f.face, f.sat, f.appetite, f.full, f.chasing, f.mode, f.puff, f.leadUid);
   }
 }
 
 // ---------- roster ----------
 int FishTank::slotsUsed() const {
   int n = 0;
-  for (auto &f : fish_) n += f.on && f.state != 2;
+  for (auto &f : fish_) n += f.on && f.state != 2 && !follower(f);
   return n;
 }
 
@@ -172,7 +176,7 @@ int FishTank::fullCount() const {
 
 int FishTank::residentsInView() const {
   int n = 0;
-  for (auto &f : fish_) n += f.on && f.home >= 0 && f.state != 2;
+  for (auto &f : fish_) n += f.on && f.home >= 0 && f.state != 2 && !follower(f);
   return n;
 }
 
@@ -273,6 +277,102 @@ bool FishTank::spawnResident(int sp, bool inside, uint32_t now, const Crowd &cro
   return true;
 }
 
+Fish *FishTank::byUid(uint16_t uid) {
+  for (auto &f : fish_) if (f.on && f.uid == uid) return &f;
+  return nullptr;
+}
+const Fish *FishTank::byUid(uint16_t uid) const {
+  for (auto &f : fish_) if (f.on && f.uid == uid) return &f;
+  return nullptr;
+}
+
+// A suitor (one of a lone resident's kind, while the resident is in view) or, now and then, one
+// of the young that grew up here coming back for a look round its old home.
+bool FishTank::spawnSpecial(uint32_t now, const Crowd &crowd) {
+  if (night_ > 0.5f) return false;
+  bool fed = lastFoodAt_ && now - lastFoodAt_ < 60000;  // food in the water draws suitors
+  if (frand(0, 1) < (fed ? 2 * COURT_CHANCE : COURT_CHANCE)) {
+    for (auto &r : fish_) {
+      if (!r.on || r.state != 1 || r.home < 0 || r.role != R_NONE || !reef_->canCourt(r.sp)) continue;
+      bool already = false;
+      for (auto &g : fish_) if (g.on && g.sp == r.sp && (g.role == R_SUITOR || g.role == R_MATE)) already = true;
+      if (already) continue;
+      Fish *f = place(r.sp, false, now, crowd);
+      if (!f) return false;
+      f->role = R_SUITOR;
+      f->leaveAt = now + (uint32_t)frand(60000, 110000);
+      pickTarget(*f, now, crowd);
+      ev(*f, "suitor", r.uid);
+      return true;
+    }
+  }
+  if (frand(0, 1) < KID_CHANCE && reef_->now() - kidAt_ > KID_GAP_S) {
+    int cand[SPECIES_N], n = 0;
+    for (int sp = 0; sp < SPECIES_N; sp++) {
+      if (!reef_->kids(sp)) continue;
+      bool already = false;
+      for (auto &g : fish_) if (g.on && g.sp == sp && g.role == R_KID) already = true;
+      if (!already) cand[n++] = sp;
+    }
+    if (!n) return false;
+    Fish *f = place(cand[esp_random() % n], false, now, crowd);
+    if (!f) return false;
+    f->role = R_KID;
+    kidAt_ = reef_->now();
+    f->glow = 1;  // straight to its old home first
+    f->leaveAt = now + (uint32_t)frand(45000, 90000);
+    pickTarget(*f, now, crowd);
+    ev(*f, "kid", reef_->kids(f->sp));
+    return true;
+  }
+  return false;
+}
+
+// Mates and young go where their resident goes: they join it as it comes in (or once they exist)
+// and leave with it. Young that have grown up swim off for good.
+void FishTank::updateFamilies(uint32_t now) {
+  for (auto &f : fish_) {
+    if (!f.on || !follower(f) || f.state == 2) continue;
+    const Fish *l = byUid(f.leadUid);
+    bool fledged = f.role == R_FRY && (f.home < 0 || !reef_->nest(f.home).fry);
+    if (!l || l->state == 2 || fledged) {
+      f.state = 2;
+      f.exitX = l && l->state == 2 ? l->exitX : (f.x < W / 2 ? -60 : W + 60);
+      ev(f, fledged ? "fledge" : "leave");
+    } else if (f.role == R_FRY) {
+      f.s = SPECIES[f.sp].s * (0.35f + 0.45f * reef_->fryAge(f.home));  // growing up
+    }
+  }
+  for (auto &l : fish_) {
+    if (!l.on || l.home < 0 || l.role != R_NONE || l.state == 2) continue;
+    const Nest &n = reef_->nest(l.home);
+    int mates = 0, fry = 0;
+    for (auto &g : fish_)
+      if (g.on && g.leadUid == l.uid && g.state != 2) { mates += g.role == R_MATE; fry += g.role == R_FRY; }
+    int want = (n.mate && !mates) + max(0, min((int)n.fry, 3) - fry);
+    for (int i = 0; i < want; i++) {
+      bool mate = n.mate && !mates;
+      Fish *f = place(l.sp, true, now, Crowd());  // position and state copied from the resident below
+      if (!f) return;
+      f->role = mate ? R_MATE : R_FRY;
+      f->home = l.home;
+      f->leadUid = l.uid;
+      f->state = l.state;
+      f->x = l.x + (l.state == 0 ? 0 : frand(-12, 12)); f->y = l.y + frand(-6, 10);
+      f->vx = l.vx; f->face = l.face;
+      if (mate) { mates = 1; f->grow = clampf(reef_->kin(l.sp).grow / 1000.0f, 1, 1.25f); }
+      else f->s = SPECIES[l.sp].s * (0.35f + 0.45f * reef_->fryAge(l.home));
+      ev(*f, mate ? "mate" : "fry", l.uid);
+    }
+  }
+}
+
+void FishTank::bubbleUp(float x, float y) {
+  int k = 0;
+  for (auto &b : bubs_)
+    if (!b.on && k < 3) { b = {x + frand(-2, 2), y - k * 5.0f, 1.5f + k * 0.5f, true}; k++; }
+}
+
 void FishTank::init(uint32_t now, const Crowd &crowd, int visitorsPresent, Reef &reef) {
   reef_ = &reef;
   targetSlots_ = 5;
@@ -308,14 +408,34 @@ void FishTank::updateRoster(uint32_t now, bool foodSinking, int visitorsPresent,
   if (foodSinking) lastFoodAt_ = now;
   bool mealtime = now - lastFoodAt_ < 60000;  // nobody goes exploring in the middle of a feed
 
+  reef_->updateNests(night_);
+  updateFamilies(now);
+
   int active = 0;
   for (auto &f : fish_) {
     if (!f.on) continue;
     active++;
+    if (follower(f)) continue;  // they go with their resident (updateFamilies)
     if (f.state != 1 || f.chasing || foodSinking) continue;  // stay while food is falling
     if (f.home < 0) {
       if (now <= f.leaveAt) continue;
-      if (rf.canSettle(f.sp)) {  // it doesn't leave this time: it moves in
+      if (f.role == R_SUITOR) {
+        Fish *r = nullptr;
+        for (auto &g : fish_) if (g.on && g.sp == f.sp && g.home >= 0 && g.role == R_NONE && g.state == 1) r = &g;
+        // Remembered over visits: it stays after a few visits, sooner if it was fed.
+        courtBites_[f.sp] = (uint8_t)min(255, courtBites_[f.sp] + f.biteN);
+        courtVisits_[f.sp] = (uint8_t)min(255, courtVisits_[f.sp] + 1);
+        f.biteN = 0;
+        bool won = courtBites_[f.sp] >= COURT_BITES || courtVisits_[f.sp] >= COURT_VISITS;
+        if (r && won && rf.canCourt(f.sp)) {  // it stays: the pair is made
+          courtBites_[f.sp] = courtVisits_[f.sp] = 0;
+          reef_->pair(f.sp);
+          f.role = R_MATE; f.home = r->home; f.leadUid = r->uid; f.glow = 1;
+          ev(f, "pair", r->uid);
+        } else {
+          leave(f);
+        }
+      } else if (f.role == R_NONE && rf.canSettle(f.sp)) {  // it doesn't leave this time: it moves in
         f.home = reef_->settle(f.sp);
         f.glow = 1;
         ev(f, "settle", f.home);
@@ -357,6 +477,7 @@ void FishTank::updateRoster(uint32_t now, bool foodSinking, int visitorsPresent,
     if (residentsInView() < RES_ON_MAX)  // residents coming home go first
       for (int sp = 0; sp < SPECIES_N && !came; sp++)
         if (dueBack(sp) && used() < targetSlots_) came = spawnResident(sp, false, now, crowd);
+    if (!came && used() < targetSlots_) came = spawnSpecial(now, crowd);
     if (!came && used() < targetSlots_) spawnVisitor(false, now, crowd, visitorsPresent);
     nextSpawnAt_ = now + (uint32_t)(frand(8000, 16000) * (1 + 2 * night_));  // fewer passers-by at night
   }
@@ -427,12 +548,35 @@ void FishTank::knock(float x, float y, uint32_t now) {
 
 void FishTank::addBodies(Crowd &crowd) const {
   for (auto &f : fish_)
-    if (f.on) crowd.add({f.x, f.y, bodyRx(f), bodyRy(f) * 1.1f + 2, &f, f.chasing});
+    if (f.on && !follower(f)) crowd.add({f.x, f.y, bodyRx(f), bodyRy(f) * 1.1f + 2, &f, f.chasing});  // family keeps close
 }
 
 void FishTank::draw(M5Canvas &cv, float t) const {
   if (knockRing_ > 0)  // a faint ring where the glass was tapped
     cv.drawCircle(knockX_, knockY_, 4 + (1 - knockRing_) * 18, knockRing_ > 0.5f ? pal::White.g : pal::Bubble.g);
+  // Eggs by the homes: a little cluster, glowing softly in the parents' colour.
+  for (int h = 0; h < HOME_N; h++) {
+    const Nest &n = reef_->nest(h);
+    if (!n.eggs || !reef_->homeOpen(h)) continue;
+    int sp = -1;
+    for (int i = 0; i < SPECIES_N; i++) if (reef_->kin(i).home == h) sp = i;
+    if (sp < 0) continue;
+    const Neon &col = SPECIES[sp].body;
+    float pulse = 0.6f + 0.4f * sinf(t * 2 + h);
+    for (int e = 0; e < n.eggs; e++) {
+      int ex = (int)HOMES[h].x + (e % 3) * 4 - 4 + (h % 2 ? 6 : -6), ey = (int)FLOOR_Y - 5 - (e / 3) * 4;
+      cv.drawCircle(ex, ey, 2, dim565(col.c, pulse));
+      cv.drawPixel(ex, ey, pal::White.c);
+    }
+  }
+  for (auto &b : bubs_) if (b.on) cv.drawCircle(b.x, b.y, b.r, pal::Bubble.c);
+  if (heartAt_ && millis() - heartAt_ < 2200) {  // a little heart rising between them
+    float u = (millis() - heartAt_) / 2200.0f;
+    int hx = (int)heartX_, hy = (int)(heartY_ - 14 * u);
+    uint16_t hc = dim565(pal::Pink.c, 1 - 0.6f * u);
+    cv.fillCircle(hx - 2, hy, 2, hc); cv.fillCircle(hx + 2, hy, 2, hc);
+    cv.fillTriangle(hx - 4, hy + 1, hx + 4, hy + 1, hx, hy + 5, hc);
+  }
   for (auto &f : fish_) {
     if (!f.on) continue;
     drawFish(cv, f, t);
@@ -448,6 +592,11 @@ void FishTank::update(const Tick &tk, FoodPool &food, const Crowd &crowd, uint32
   const float k = tk.k;
   const uint32_t now = tk.now;
   knockRing_ = fmaxf(0, knockRing_ - 0.07f * k);
+  for (auto &b : bubs_) {
+    if (!b.on) continue;
+    b.y -= (0.5f + b.r * 0.1f) * k; b.x += sinf(b.y * 0.2f) * 0.2f * k;
+    if (b.y < SURFACE_Y + 2) b.on = false;
+  }
   for (auto &f : fish_) {
     if (!f.on) continue;
     const Species &c = speciesOf(f);
@@ -592,7 +741,45 @@ void FishTank::update(const Tick &tk, FoodPool &food, const Crowd &crowd, uint32
         case H_LAP: base = 0.75f * c.speed; break;
         default: break;
       }
+      // (At night the family sleeps by its home like everyone else: see pickTarget.)
+      if (const Fish *l = follower(f) && !asleep(f) ? byUid(f.leadUid) : nullptr) {
+        // Mate trails a little behind its resident, the young in a little group under it.
+        float ld = l->face >= 0 ? 1 : -1, ls = l->s * l->grow;
+        int i = f.uid % 3;
+        if (f.role == R_MATE && !f.kissUntil && night_ < 0.3f && !asleep(f) && frand(0, 1) < k / (30.0f * 150))
+          f.kissUntil = now + 7000;  // every few minutes, swims over to touch noses
+        if (f.kissUntil && now > f.kissUntil) f.kissUntil = 0;
+        if (f.kissUntil) {
+          f.tx = l->x + ld * ls * 1.7f; f.ty = l->y;  // in front of its partner, facing it
+          float mdx = (f.x - ld * f.s * f.grow) - (l->x + ld * ls), mdy = f.y - l->y;
+          if (mdx * mdx + mdy * mdy < 36 && f.face * ld < 0) {
+            heartX_ = (f.x + l->x) / 2; heartY_ = l->y - ls; heartAt_ = now; f.kissUntil = 0;
+            ev(f, "kiss");
+            reef_->see(M_KISS);
+          }
+        } else if (f.role == R_MATE) {
+          f.tx = l->x - ld * (ls * 1.6f + 6); f.ty = l->y + 7;
+        } else {
+          f.tx = l->x - ld * (ls * 0.6f + 8 + 9 * i) + 5 * sinf(tk.t * 0.9f + i * 2); f.ty = l->y + ls * 0.6f + 5 + 4 * i;
+        }
+        // No room behind it (its resident is by a side wall): keep to the open side instead.
+        float m = f.s * f.grow + 8;
+        if (f.tx < m || f.tx > W - m) f.tx = 2 * l->x - f.tx;
+        f.tx = clampf(f.tx, m, W - m);
+        f.ty = clampf(f.ty, SURFACE_Y + 14, FLOOR_Y - 8);
+        float fd = fabsf(f.tx - f.x) + fabsf(f.ty - f.y);
+        base = c.speed * (fd > 50 ? 1.6f : fminf(0.9f, fd / 30 + 0.1f));
+        acc = fd > 40 ? 0.12f : 0.07f;  // fall behind, catch up
+        mayRetarget = false;
+      }
       if (f.state == 0) base = fmaxf(base, 0.55f * c.speed);  // swim in properly, lurk once inside
+      // Now and then, by day, an idle fish blows a few bubbles.
+      if (f.role == R_NONE && f.state == 1 && night_ < 0.3f && frand(0, 1) < k / (30.0f * 900)) {
+        float d = f.face >= 0 ? 1 : -1;
+        bubbleUp(f.x + d * s, f.y - 2);
+        ev(f, "bubble");
+        reef_->see(M_BUBBLE);
+      }
       if (mayRetarget && (now > f.retargetAt || arrived)) pickTarget(f, now, crowd);
       dx = f.tx - f.x; dy = f.ty - f.y;
       dist = sqrtf(dx * dx + dy * dy) + 0.001f;
@@ -603,8 +790,8 @@ void FishTank::update(const Tick &tk, FoodPool &food, const Crowd &crowd, uint32
       a = clampf(acc * k, 0, 1);
     }
 
-    // Keep out of each other's way, except when racing for food.
-    if (!best) {
+    // Keep out of each other's way, except when racing for food (and family stays close).
+    if (!best && !follower(f)) {
       float sx, sy;
       if (crowd.repel(&f, f.x, f.y, bodyRx(f), bodyRy(f) * 1.1f + 2, sx, sy)) {
         ax += sx * 1.2f; ay += sy * 1.2f;
@@ -652,8 +839,9 @@ void FishTank::update(const Tick &tk, FoodPool &food, const Crowd &crowd, uint32
       f.chomp = 1; f.sat += 1; f.grow = fminf(1.25f, f.grow + 0.01f);
       ev(f, "eat", (long)f.sat);
       Kin &kn = reef_->kin(f.sp);
+      if (f.biteN < 255) f.biteN++;
       if (f.home < 0) { if (kn.bites < 65535) kn.bites++; }  // the reef remembers who you fed
-      else kn.grow = (uint16_t)(f.grow * 1000);
+      else if (f.role == R_NONE) kn.grow = (uint16_t)(f.grow * 1000);
     }
   }
 }

@@ -20,6 +20,7 @@ class M5Canvas {
   template <class... A> void drawPixel(A...) {}
   void *getBuffer() { static uint16_t buf[320 * 240]; return buf; }  // nothing is drawn: stays black
   template <class... A> void fillRect(A...) {}
+  template <class... A> void fillTriangle(A...) {}
 };
 
 struct M5Stub {

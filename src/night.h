@@ -20,6 +20,10 @@ class NightLayer {
   void update(const Tick &tk, const Reef &reef);
   float level() const { return level_; }
   float hour() const { return hour_; }
+  // Full moon tonight (within about a day of it, from the date) and it is night: a path of
+  // moonlight on the water.
+  bool moonlit() const { return level_ > 0.5f && full_; }
+  void forceMoon(int v) { moonForced_ = v; }  // serial "moon 1|0|auto": -1 = from the date
   // Testing (serial "hour <h>" / "hour auto"): pretend it is this hour; < 0 back to the clock.
   void forceHour(float h) { forced_ = h; }
 
@@ -31,4 +35,6 @@ class NightLayer {
   static constexpr int SPECK_N = 36;
   Speck specks_[SPECK_N] = {};
   float level_ = 0, hour_ = 12, forced_ = -1;
+  bool full_ = false;
+  int moonForced_ = -1;
 };

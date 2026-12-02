@@ -15,6 +15,8 @@ enum Draw : uint8_t { D_OVAL, D_DANIO, D_ANGEL, D_PUFFER, D_CLOWN, D_SHARK, D_TU
 enum Habit : uint8_t { H_CRUISE, H_GRACEFUL, H_DART, H_HOST, H_PUFFER, H_FORAGE, H_AMBUSH, H_SCHOOL, H_LAP, H_FAR };
 // The kind of home a species settles in (see reef.h). Big animals only ever pass by.
 enum HomeKind : uint8_t { HK_NONE, HK_ANEMONE, HK_WEED, HK_CORAL, HK_SAND, HK_CAVE };
+// Family roles (reef.h Nest). Mates and young follow their resident (leadUid) and take no slot.
+enum Role : uint8_t { R_NONE, R_SUITOR, R_KID, R_MATE, R_FRY };
 
 struct Species {
   const char *name;
@@ -65,13 +67,18 @@ struct Fish {
   float kx, ky;        // where the knock was
   float kside;         // which side of the knock it comes back to look from (-1 / 1)
   bool kArrived;       // got back to the knock: looks for a few seconds, then calms down
+  uint8_t role;        // Role
+  uint16_t leadUid;    // mate / fry: the resident it follows
+  uint8_t biteN;       // food eaten this visit (a suitor stays once it has eaten enough)
+  uint32_t kissUntil;  // mate swimming over to touch noses with its resident
 };
+inline bool follower(const Fish &f) { return f.role >= R_MATE; }
 
 inline const Species &speciesOf(const Fish &f) { return SPECIES[f.sp]; }
 
 class FishTank {
  public:
-  static constexpr int N = 6;
+  static constexpr int N = 12;  // up to 6 taking slots, plus mates and young
 
   // Residents that were in view come back in place, visitors make it three fish.
   void init(uint32_t now, const Crowd &crowd, int visitorsPresent, Reef &reef);
@@ -104,6 +111,11 @@ class FishTank {
  private:
   bool spawnVisitor(bool inside, uint32_t now, const Crowd &crowd, int visitorsPresent);
   bool spawnResident(int sp, bool inside, uint32_t now, const Crowd &crowd);
+  bool spawnSpecial(uint32_t now, const Crowd &crowd);    // a suitor, or one of the young back to visit
+  void updateFamilies(uint32_t now);                       // mates and young join / leave their resident
+  Fish *byUid(uint16_t uid);
+  const Fish *byUid(uint16_t uid) const;
+  void bubbleUp(float x, float y);
   Fish *place(int sp, bool inside, uint32_t now, const Crowd &crowd);
   bool inView(int sp) const;
   void pickTarget(Fish &f, uint32_t now, const Crowd &crowd) const;
@@ -118,6 +130,12 @@ class FishTank {
   uint32_t lastFoodAt_ = 0;  // last frame with food sinking
   uint32_t goneAt_[SPECIES_N] = {};  // when each species last swam out
   bool viewer_ = false;
+  uint8_t courtBites_[SPECIES_N] = {};  // food suitors of each kind have eaten, over their visits
+  uint8_t courtVisits_[SPECIES_N] = {};
+  uint32_t kidAt_ = 0;  // reef time of the last visit by one of the young
   float night_ = 0;
   float knockX_ = 0, knockY_ = 0, knockRing_ = 0;  // ring on the glass, 1 -> 0
+  struct Bub { float x, y, r; bool on; };
+  Bub bubs_[8] = {};                                // a fish blowing bubbles
+  float heartX_ = 0, heartY_ = 0; uint32_t heartAt_ = 0;  // two fish touching noses
 };

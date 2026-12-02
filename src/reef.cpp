@@ -1,4 +1,5 @@
 #include "reef.h"
+#include "trace.h"
 
 // Two homes from day one, then one new home every one or two days for the first week.
 const Home HOMES[HOME_N] = {
@@ -22,7 +23,24 @@ struct ReefSave {
 };
 
 uint32_t stayS() { return (uint32_t)frand(STAY_MIN_S, STAY_MAX_S); }
+
+constexpr uint32_t NEST_MAGIC = 0x4E535431;  // "NST1"
+struct NestSave {
+  uint32_t magic;
+  Nest nest[HOME_N];
+  uint16_t kids[SPECIES_N];
+  uint16_t book, pad;
+  uint32_t bookAt[8];
+};
+
+// Family events go in the behaviour trace like the fish's own (uid 0: the reef).
+void nestEv(int sp, const char *what, int n) {
+  Serial.printf("[reef] %s %s %d\n", SPECIES[sp].name, what, n);
+  if (trace::on) Serial.printf("E %lu 0 %s %s %d\n", (unsigned long)millis(), SPECIES[sp].name, what, n);
+}
 }  // namespace
+
+const char *const MOMENT_NAMES[M_N] = {"kiss", "bubble", "whale", "moon"};
 
 void Reef::begin() {
   prefs_.begin("reef", false);
@@ -32,6 +50,13 @@ void Reef::begin() {
   if (ok) {
     born_ = s.born; tzMin_ = s.tzMin;
     memcpy(kin_, s.kin, sizeof(kin_));
+    NestSave ns;
+    if (prefs_.getBytes("nest", &ns, sizeof(ns)) == sizeof(ns) && ns.magic == NEST_MAGIC) {
+      memcpy(nest_, ns.nest, sizeof(nest_));
+      memcpy(kids_, ns.kids, sizeof(kids_));
+      book_ = ns.book;
+      memcpy(bookAt_, ns.bookAt, sizeof(bookAt_));
+    }
   } else {
     reset();
   }
@@ -44,6 +69,8 @@ void Reef::begin() {
 void Reef::reset() {
   born_ = now();
   for (auto &k : kin_) { k = {}; k.home = -1; }
+  memset(nest_, 0, sizeof(nest_)); memset(kids_, 0, sizeof(kids_));
+  book_ = 0; memset(bookAt_, 0, sizeof(bookAt_));
   for (int i = 0; i < SPECIES_N; i++)
     if (SPECIES[i].home == HK_ANEMONE) { settle(i); break; }
   saveNow();
@@ -54,6 +81,10 @@ void Reef::saveNow() {
   s.magic = MAGIC; s.born = born_; s.last = now(); s.tzMin = tzMin_; s.real = clock_.real();
   memcpy(s.kin, kin_, sizeof(kin_));
   prefs_.putBytes("save", &s, sizeof(s));
+  NestSave ns = {};
+  ns.magic = NEST_MAGIC; ns.book = book_;
+  memcpy(ns.nest, nest_, sizeof(nest_)); memcpy(ns.kids, kids_, sizeof(kids_)); memcpy(ns.bookAt, bookAt_, sizeof(bookAt_));
+  prefs_.putBytes("nest", &ns, sizeof(ns));
   dirty_ = false;
   savedAtMs_ = millis();
 }
@@ -79,6 +110,9 @@ void Reef::shiftTimes(int64_t by) {
     if (k.until) k.until += by;
     if (k.since) k.since += by;
   }
+  for (auto &n : nest_)
+    for (uint32_t *t : {&n.mateSince, &n.eggsAt, &n.fryBorn, &n.restUntil}) if (*t) *t += by;
+  for (auto &t : bookAt_) if (t) t += by;
 }
 
 float Reef::ageDays() const { return ((int64_t)now() - (int64_t)born_) / 86400.0f; }
@@ -138,6 +172,73 @@ int Reef::settle(int sp) {
   return h;
 }
 
+int Reef::speciesAt(int home) const {
+  for (int sp = 0; sp < SPECIES_N; sp++) if (kin_[sp].home == home) return sp;
+  return -1;
+}
+
+bool Reef::canCourt(int sp) const {
+  const Kin &k = kin_[sp];
+  return k.home >= 0 && !nest_[k.home].mate && now() - k.since >= PAIR_AFTER_S;
+}
+
+void Reef::pair(int sp) {
+  Nest &n = nest_[kin_[sp].home];
+  n.mate = 1; n.mateSince = now();
+  nestEv(sp, "pair", kin_[sp].home);
+  saveNow();
+}
+
+void Reef::updateNests(float night) {
+  uint32_t t = now();
+  for (int h = 0; h < HOME_N; h++) {
+    Nest &n = nest_[h];
+    if (!n.mate) continue;
+    int sp = speciesAt(h);
+    if (sp < 0) continue;
+    if (!n.eggs && !n.fry && t >= n.restUntil && t - n.mateSince >= LAY_AFTER_S && night < 0.3f) {
+      n.eggs = 2 + esp_random() % 3; n.eggsAt = t; dirty_ = true;
+      nestEv(sp, "lay", n.eggs);
+    } else if (n.eggs && t - n.eggsAt >= HATCH_S) {
+      n.fry = n.eggs; n.eggs = 0; n.fryBorn = t; dirty_ = true;
+      nestEv(sp, "hatch", n.fry);
+    } else if (n.fry && t - n.fryBorn >= GROW_S) {
+      kids_[sp] = (uint16_t)min(65535, kids_[sp] + n.fry);
+      nestEv(sp, "fledge", n.fry);
+      n.fry = 0; n.restUntil = t + REST_S; dirty_ = true;
+    }
+  }
+}
+
+float Reef::fryAge(int home) const {
+  const Nest &n = nest_[home];
+  return n.fry ? clampf((float)(now() - n.fryBorn) / GROW_S, 0, 1) : 0;
+}
+
+bool Reef::see(Moment m) {
+  if (book_ & (1 << m)) return false;
+  book_ |= 1 << m; bookAt_[m] = now(); dirty_ = true; newMs_ = millis();
+  Serial.printf("[reef] moment %s seen for the first time\n", MOMENT_NAMES[m]);
+  return true;
+}
+
+void Reef::breed() {
+  uint32_t t = now();
+  for (int sp = 0; sp < SPECIES_N; sp++) {
+    int h = kin_[sp].home;
+    if (h < 0) continue;
+    Nest &n = nest_[h];
+    n.mate = 1; n.mateSince = t - LAY_AFTER_S; n.eggs = 3; n.eggsAt = t - HATCH_S + 30; n.fry = 0; n.restUntil = 0;
+  }
+  saveNow();
+}
+
+void Reef::clearFamilies() {
+  memset(nest_, 0, sizeof(nest_)); memset(kids_, 0, sizeof(kids_));
+  book_ = 0; memset(bookAt_, 0, sizeof(bookAt_)); newMs_ = 0;
+  saveNow();
+}
+
 void Reef::setAgeDays(float d) {
   born_ = now() - (uint32_t)(d * 86400);
   saveNow();
@@ -146,7 +247,14 @@ void Reef::setAgeDays(float d) {
 void Reef::print() const {
   Serial.printf("[reef] age=%.2fd clock=%s rtc=%d tz=%d now=%lu\n", ageDays(), clock_.real() ? "real" : "stand-in",
                 clock_.rtcValid(), tzMin_, (unsigned long)now());
-  for (int i = 0; i < HOME_N; i++) Serial.printf("[reef] home %d growth=%.2f\n", i, homeGrowth(i));
+  for (int i = 0; i < HOME_N; i++) {
+    const Nest &n = nest_[i];
+    Serial.printf("[reef] home %d growth=%.2f mate=%d eggs=%d fry=%d fryAge=%.2f\n", i, homeGrowth(i), n.mate, n.eggs,
+                  n.fry, fryAge(i));
+  }
+  Serial.printf("[reef] book=0x%x kids:", book_);
+  for (int i = 0; i < SPECIES_N; i++) if (kids_[i]) Serial.printf(" %s=%u", SPECIES[i].name, kids_[i]);
+  Serial.printf("\n");
   for (int i = 0; i < SPECIES_N; i++) {
     const Kin &k = kin_[i];
     Serial.printf("[reef] %-9s visits=%u bites=%u home=%d away=%d grow=%u in=%lds\n", SPECIES[i].name, k.visits,

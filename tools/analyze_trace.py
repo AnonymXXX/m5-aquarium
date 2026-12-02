@@ -60,7 +60,8 @@ def parse(path):
             uid, sp = int(p[3]), p[4]
             f = fish.setdefault(uid, Fish(uid, sp))
             f.samples.append((int(p[1]), p[5], int(p[6]), int(p[7]), float(p[8]), float(p[9]), float(p[10]),
-                              float(p[11]), float(p[14]), int(p[18]), int(p[19])))
+                              float(p[11]), float(p[14]), int(p[18]), int(p[19]),
+                              int(p[21]) if len(p) > 21 else 0))  # [11] uid of the resident it follows
         elif p[0] == 'T' and p[2] == 'X' and len(p) >= 7:
             other.append((int(p[1]), p[3], int(p[4]), float(p[5]), float(p[6])))
         elif p[0] == 'E' and len(p) >= 5:
@@ -207,7 +208,9 @@ def main(path):
             fl = sum(1 for x, y in zip(hov, hov[1:]) if (x[8] >= 0) != (y[8] >= 0) and abs(x[8]) < 0.7 and abs(y[8]) < 0.7)
             if fl >= 4:
                 issue(a, f'#{uid} {f.sp} flips {fl} times while watching')
-        if fpm > (40 if f.sp in ('clownfish', 'tetras') else 30 if f.sp == 'green' else 20) and view > 30:
+        if 'M' in roles or 'F' in roles:
+            pass  # mates and young turn whenever their resident does
+        elif fpm > (40 if f.sp in ('clownfish', 'tetras') else 30 if f.sp == 'green' else 20) and view > 30:
             issue(sm[0][0], f'#{uid} {f.sp} turns around {fpm:.0f} times a minute')
         # settling: right home kind, home already grown
         for ms, _, h in settle:
@@ -239,13 +242,13 @@ def main(path):
     dup_secs, overlap = 0, defaultdict(int)
     total = len(by_ms)
     for ms, row in by_ms.items():
-        sps = [f.sp for f, _ in row]
+        sps = [f.sp for f, s in row if s[1] in 'RV']  # a resident's mate, young and kin may share it
         if len(sps) != len(set(sps)):
             dup_secs += 1
         for i in range(len(row)):
             for j in range(i + 1, len(row)):
                 (fa, a), (fb, b) = row[i], row[j]
-                if a[9] or b[9] or a[3] != 1 or b[3] != 1:
+                if a[9] or b[9] or a[3] != 1 or b[3] != 1 or a[1] in 'MF' or b[1] in 'MF':
                     continue
                 ax, ay = half_box(fa.sp)
                 bx, by = half_box(fb.sp)
@@ -384,6 +387,45 @@ def main(path):
                     issue(ms, f'#{f.uid} {f.sp} curious about a knock but comes only {back:.0f}px close')
             rows.append(f'{f.sp} {d0:.0f}->{d1:.0f}' + (f' back {back:.0f}' if back is not None else ' (not curious)'))
         print(f'- {(ms - t0) / 1000:.0f}s knock at {kx:.0f},{ky:.0f}: ' + ('; '.join(rows) or 'nobody near'))
+
+    # ---- families: suitors, pairs, eggs, young following their parent ----
+    fam = [e for e in events if e[3] in ('suitor', 'pair', 'lay', 'hatch', 'fledge', 'mate', 'fry', 'kid', 'kiss', 'bubble')]
+    if fam:
+        print('\n## Families\n')
+        counts = defaultdict(int)
+        for ms, uid, sp, ev, d in fam:
+            counts[ev if uid else 'reef ' + ev] += 1
+        print('- ' + ', '.join(f'{k} {v}' for k, v in sorted(counts.items())))
+        for ms, uid, sp, ev, d in fam:
+            if uid == 0 and ev == 'lay':
+                r = min(reef, key=lambda r: abs(r['ms'] - ms))
+                if r['night'] > 0.3:
+                    issue(ms, f'{sp} laid eggs at night')
+        by_uid_ms = {}
+        for f in fish.values():
+            for s in f.samples:
+                by_uid_ms[(f.uid, s[0])] = s
+        busy = [m for m, _, _ in knocks] + [r['ms'] for r in reef if r['food'] > 0]
+        night_set = {r['ms'] for r in reef if r['night'] > 0.3}  # asleep by the home, not following
+        for f in fish.values():
+            fol = [s for s in f.samples if s[1] in 'MF' and s[3] == 1 and s[11] and s[0] not in night_set
+                   and not any(0 <= s[0] - m < 12000 for m in busy)]
+            pairs = [(s, by_uid_ms.get((s[11], s[0]))) for s in fol]
+            pairs = [(s, l) for s, l in pairs if l and l[3] == 1]
+            if len(pairs) < 20:
+                continue
+            lim = 90 if f.sp == 'tetras' else 60  # a school following a school is wider
+            near = sum(math.hypot(s[4] - l[4], s[5] - l[5]) < lim for s, l in pairs) / len(pairs)
+            if near < 0.7:
+                issue(pairs[0][0][0], f'#{f.uid} {f.sp} ({"mate" if pairs[0][0][1] == "M" else "young"}) '
+                                      f'stays with its resident only {near:.0%} of the time')
+        # more fish in the array than fit
+        per_ms = defaultdict(int)
+        for f in fish.values():
+            for s in f.samples:
+                per_ms[s[0]] += 1
+        if per_ms and max(per_ms.values()) > 12:
+            issue(t0, f'{max(per_ms.values())} fish at once (array holds 12)')
 
     # ---- residents: stays and trips in reef time ----
     print('\n## Residents: stays and trips (reef clock)\n')

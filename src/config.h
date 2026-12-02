@@ -18,6 +18,15 @@ constexpr uint32_t STAY_MIN_S = 600, STAY_MAX_S = 1500;  // a resident stays in 
 constexpr float TRIP_CHANCE = 0.3f;    // then may go exploring (always, if another one waits to come in)
 constexpr uint32_t TRIP_MIN_S = 900, TRIP_MAX_S = 3600;  // 15-60 min out
 
+// Families (see reef.h): a resident settled a day may be courted by one of its own kind; the pair
+// lays eggs half a day later (by day), they hatch in a day, the young grow for two days and leave.
+constexpr uint32_t PAIR_AFTER_S = 86400, LAY_AFTER_S = 43200, HATCH_S = 86400, GROW_S = 172800, REST_S = 86400;
+constexpr float COURT_CHANCE = 0.35f;  // a new visitor is a suitor, when one may come
+constexpr int COURT_BITES = 3;         // a suitor stays once its kind has eaten this much here...
+constexpr int COURT_VISITS = 3;        // ...or after this many visits anyway (no feeding needed)
+constexpr float KID_CHANCE = 0.25f;    // a new visitor is one of the young that left, back to see home
+constexpr uint32_t KID_GAP_S = 3600;   // at most one such visit an hour
+
 // One frame of simulation time, handed to every update().
 struct Tick {
   float k;        // frame length relative to 30 fps (1.0 = 33.3 ms)

@@ -21,6 +21,13 @@ void NightLayer::update(const Tick &tk, const Reef &reef) {
   else if (reef.clockReal()) hour_ = (float)(((int64_t)reef.now() + reef.tzMin() * 60) % 86400) / 3600.0f;
   else hour_ = 12;
   level_ = nightAt(hour_);
+  // Moon phase: days since a known new moon (2000-01-06 18:14 UTC), modulo the synodic month.
+  float phase = 0;
+  if (reef.clockReal()) {
+    double days = ((double)reef.now() - 947182440.0) / 86400.0;
+    phase = (float)(fmod(days, 29.530588) / 29.530588);
+  }
+  full_ = moonForced_ >= 0 ? moonForced_ == 1 : fabsf(phase - 0.5f) < 0.034f;
   if (level_ <= 0) return;
   for (auto &s : specks_) {  // a slow random walk, kept in the water
     s.vx = clampf(s.vx + frand(-0.01f, 0.01f), -0.12f, 0.12f);
@@ -51,6 +58,15 @@ void NightLayer::darken(M5Canvas &cv) const {
 
 void NightLayer::drawGlow(M5Canvas &cv, float t) const {
   if (level_ <= 0.05f) return;
+  if (moonlit()) {  // the moon's reflection: shimmering dashes on the surface, a faint shaft below
+    for (int i = 0; i < 9; i++) {
+      float w = 14 - i * 1.2f + 3 * sinf(t * 1.3f + i);
+      int y = (int)surfaceAt(230, t) + i * 3, x = 230 + (int)(4 * sinf(t * 0.8f + i * 0.7f));
+      cv.drawLine(x - (int)w, y, x + (int)w, y, dim565(pal::White.c, level_ * (0.9f - i * 0.08f)));
+    }
+    for (int y = (int)SURFACE_Y + 28; y < FLOOR_Y; y += 3)
+      cv.drawPixel(230 + (int)(6 * sinf(y * 0.1f + t)), y, dim565(pal::Sky.c, level_ * 0.35f));
+  }
   for (auto &s : specks_) {
     float tw = 0.5f + 0.5f * sinf(t * 1.7f + s.ph * 3);  // twinkle
     float b = level_ * (0.25f + 0.75f * tw * tw);

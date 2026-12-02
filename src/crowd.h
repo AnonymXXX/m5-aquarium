@@ -11,7 +11,7 @@ struct Body {
 
 class Crowd {
  public:
-  static constexpr int MAX = 9;  // 6 fish + 3 visitors
+  static constexpr int MAX = 15;  // 12 fish + 3 visitors
 
   void clear() { n_ = 0; }
   void add(const Body &b) { if (n_ < MAX) bodies_[n_++] = b; }

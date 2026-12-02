@@ -50,6 +50,9 @@ void command(const char *line) {
   else if (!strncmp(line, "speed ", 6)) reef.setSpeed(atof(line + 6));
   else if (!strncmp(line, "trace ", 6)) trace::on = atoi(line + 6) != 0;
   else if (!strncmp(line, "time ", 5)) { char *e; uint32_t ep = strtoul(line + 5, &e, 10); reef.setTime(ep, atoi(e)); }
+  else if (!strcmp(line, "breed")) reef.breed();
+  else if (!strcmp(line, "whale")) far.forceWhale();
+  else if (!strncmp(line, "moon ", 5)) night.forceMoon(!strcmp(line + 5, "auto") ? -1 : atoi(line + 5));
   else if (!strncmp(line, "hour ", 5)) night.forceHour(!strcmp(line + 5, "auto") ? -1 : atof(line + 5));
   else if (!strncmp(line, "near ", 5)) viewer = atoi(line + 5) == 1;
   else if (!strncmp(line, "knock ", 6)) { char *e; float x = strtof(line + 6, &e); fish.knock(x, strtof(e, nullptr), sim::nowMs); }
@@ -99,6 +102,7 @@ int main(int argc, char **argv) {
     reef.update(tk.now);
     fish.setViewer(viewer, tk.now);
     night.update(tk, reef);
+    if (night.moonlit()) reef.see(M_MOON);
     fish.setNight(night.level(), tk.now);
     food.update(tk, 0, ripples);
     fish.updateRoster(tk.now, food.anySinking(), visitors.present(), crowd);
@@ -106,7 +110,7 @@ int main(int argc, char **argv) {
     fish.update(tk, food, crowd, 0);
     rebuildCrowd();
     visitors.update(tk, food, fish.slotsUsed(), fish.targetSlots());
-    far.update(tk);
+    if (far.update(tk)) reef.see(M_WHALE);
     ripples.update(tk.k);
     scenery.update(tk.k, tk.t);
     if (trace::on && sim::nowMs - lastTrace >= 1000) {

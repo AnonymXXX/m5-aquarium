@@ -36,13 +36,22 @@ void FarLayer::start(uint32_t now) {
   a_.phase = frand(0, 6);
   speed_ = 0.25f * c.speed * frand(0.85f, 1.15f);  // px per 30 fps frame: 40-80 s to cross
   last_ = sp;
-  Serial.printf("[aquarium] far %s passes\n", c.name);
+  whale_ = whaleNext_ || frand(0, 1) < 0.07f;
+  whaleNext_ = false;
+  if (whale_) {  // a whale shark: the shark's shape, much bigger, slow, low and spotted
+    for (int i = 0; i < SPECIES_N; i++) if (SPECIES[i].draw == D_SHARK) a_.sp = i;
+    a_.s = SPECIES[a_.sp].s * 1.15f;
+    speed_ = 0.16f;  // about 100 s to cross
+    baseY_ = BAND_TOP + (BAND_BOT - BAND_TOP) * 0.55f;
+    a_.y = baseY_;
+  }
+  Serial.printf("[aquarium] far %s passes\n", whale_ ? "whale shark" : c.name);
 }
 
-void FarLayer::update(const Tick &tk) {
+bool FarLayer::update(const Tick &tk) {
   if (!a_.on) {
-    if (tk.now >= nextAt_) start(tk.now);
-    return;
+    if (tk.now >= nextAt_) { start(tk.now); return a_.on && whale_; }
+    return false;
   }
   a_.x += a_.face * speed_ * tk.k;
   a_.phase += tk.k * 0.12f;
@@ -53,6 +62,7 @@ void FarLayer::update(const Tick &tk) {
     a_.on = false;
     nextAt_ = tk.now + (uint32_t)frand(60000, 150000);
   }
+  return false;
 }
 
 void FarLayer::draw(M5Canvas &cv, float t) const {
@@ -62,10 +72,18 @@ void FarLayer::draw(M5Canvas &cv, float t) const {
   }
   if (a_.on) {
     const Neon &n = speciesOf(a_).body;
-    drawFarAnimal(cv, a_, dim565(n.c, 0.3f), dim565(n.c, 0.12f), t);
+    if (whale_) {
+      drawFarAnimal(cv, a_, dim565(pal::Teal.c, 0.32f), dim565(pal::Teal.c, 0.12f), t);
+      float d = a_.face >= 0 ? 1 : -1;
+      for (int i = 0; i < 9; i++)  // its pale spots
+        cv.drawPixel((int)(a_.x + d * a_.s * (0.6f - 0.17f * i)), (int)(a_.y + ((i % 3) - 1) * a_.s * 0.12f),
+                     dim565(pal::White.c, 0.35f));
+    } else {
+      drawFarAnimal(cv, a_, dim565(n.c, 0.3f), dim565(n.c, 0.12f), t);
+    }
   }
 }
 
 void FarLayer::trace(uint32_t now) const {
-  if (a_.on) Serial.printf("T %lu X far-%s 2 %.0f %.0f\n", (unsigned long)now, speciesOf(a_).name, a_.x, a_.y);
+  if (a_.on) Serial.printf("T %lu X far-%s 2 %.0f %.0f\n", (unsigned long)now, whale_ ? "whale" : speciesOf(a_).name, a_.x, a_.y);
 }

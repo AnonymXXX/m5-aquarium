@@ -16,7 +16,8 @@
 //   the phone does, "reset" starts a new reef and reboots, "trace 1|0" turns the per-fish
 //   behaviour trace on / off (trace.h), "speed <x>" runs the reef clock x times faster.
 //   "near 1|0|auto" pretends someone is (not) at the glass, "knock <x> <y>" taps the glass,
-//   "hour <h>|auto" pretends it is that hour of the day, "ps" prints the proximity reading, "taplog 1|0" prints every bump the accelerometer feels.
+//   "hour <h>|auto" pretends it is that hour of the day, "breed" gives every resident a mate and
+//   eggs about to hatch, "family clear" undoes all families and the moment book, "whale" sends a whale shark past, "moon 1|0|auto" forces the full moon, "ps" prints the proximity reading, "taplog 1|0" prints every bump the accelerometer feels.
 //
 // This file only wires the modules together; each one owns its own state.
 #include <M5Unified.h>
@@ -119,6 +120,10 @@ void handleSerial(float t) {
     else if (!strncmp(line, "near ", 5)) aq.prox.force(!strcmp(line + 5, "auto") ? -1 : atoi(line + 5));
     else if (!strncmp(line, "knock ", 6)) { char *e; float x = strtof(line + 6, &e); aq.fish.knock(x, strtof(e, nullptr), millis()); }
     else if (!strcmp(line, "scene")) switchScene();
+    else if (!strcmp(line, "breed")) { aq.reef.breed(); aq.reef.print(); }
+    else if (!strcmp(line, "family clear")) { aq.reef.clearFamilies(); aq.reef.print(); }
+    else if (!strcmp(line, "whale")) aq.far.forceWhale();
+    else if (!strncmp(line, "moon ", 5)) aq.night.forceMoon(!strcmp(line + 5, "auto") ? -1 : atoi(line + 5));
     else if (!strncmp(line, "hour ", 5)) aq.night.forceHour(!strcmp(line + 5, "auto") ? -1 : atof(line + 5));
     else if (!strcmp(line, "turn")) aq.snow.print();
     else if (!strcmp(line, "tapdbg")) aq.tap.debug();
@@ -142,6 +147,7 @@ void simulate(const Tick &tk) {
   aq.reef.update(tk.now);
   aq.ble.update(tk, aq.food);  // food poured in the snow scene waits above the tank
   aq.night.update(tk, aq.reef);
+  if (aq.night.moonlit()) aq.reef.see(M_MOON);
   if (aq.scene == SCENE_SNOW) { aq.snow.update(tk, near, aq.night.level()); aq.stats.frame(false); return; }
   aq.fish.setViewer(near, tk.now);
   aq.fish.setNight(aq.night.level(), tk.now);
@@ -155,7 +161,7 @@ void simulate(const Tick &tk) {
   aq.stats.frame(aq.crowd.anyOverlap());
 
   aq.visitors.update(tk, aq.food, aq.fish.slotsUsed(), aq.fish.targetSlots());
-  aq.far.update(tk);
+  if (aq.far.update(tk)) aq.reef.see(M_WHALE);
   aq.ripples.update(tk.k);
   aq.scenery.update(tk.k, tk.t);
 }
@@ -178,6 +184,15 @@ void render(float t) {
     aq.night.drawGlow(canvas, t);
     aq.visitors.drawJelly(canvas, t);  // the jellyfish and the food stay bright in the dark
     aq.food.draw(canvas);
+  }
+  // A rare moment seen for the first time: a little golden star twinkles in the corner.
+  uint32_t since = millis() - aq.reef.newMomentMs();
+  if (aq.reef.newMomentMs() && since < 6000) {
+    float tw = 0.5f + 0.5f * sinf(since * 0.008f);
+    uint16_t c = dim565(pal::Yellow.c, 0.5f + 0.5f * tw);
+    int r = 3 + (int)(2 * tw);
+    canvas.drawLine(12 - r, 10, 12 + r, 10, c); canvas.drawLine(12, 10 - r, 12, 10 + r, c);
+    canvas.drawPixel(10, 8, c); canvas.drawPixel(14, 8, c); canvas.drawPixel(10, 12, c); canvas.drawPixel(14, 12, c);
   }
   if (aq.ble.connected()) {
     // small dot in the corner: the phone food jar is connected
