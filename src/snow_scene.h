@@ -3,7 +3,7 @@
 // cobblestones, a street lamp with a glowing lantern and a park bench (seat and back as dimly
 // filled panels so it reads as a bench from any side), all as polylines in the
 // turntable's frame, turned and projected every frame. Lines further away are dimmer, so the
-// shape reads as 3D. Live snow falls round it; flakes that land on the base stay there and
+// shape reads as 3D. The base is solid (filled top, shaded sides facing you), not a glass box. Live snow falls round it; flakes that land on the base stay there and
 // turn with it. A warm flickering halo follows the lantern.
 //
 // Taps: far edge shakes snow off the lantern, left / right blows a gust towards the other side.
@@ -30,6 +30,7 @@ class SnowScene {
   static constexpr int PT_MAX = 420, SEG_MAX = 420, PANEL_MAX = 4, LEAF_N = 16;
   static constexpr int FLAKE_N = 260, SETTLED_N = 140;
   static constexpr float TURN_S = 60;                  // seconds per full turn
+  static constexpr int RING_N = 28;                    // points round the base outline
 
   int point(float x, float y, float z);
   // Polyline through n points (closed: back to the first), all in colour col.
@@ -54,4 +55,8 @@ class SnowScene {
   float angle_ = 0;            // turntable angle (radians)
   float gust_ = 0, glow_ = 1, flicker_ = 1;
   float rx_ = 1, ry_ = 0;      // the camera's screen-right direction on the ground
+  float eye_[3] = {0, 0, 0};   // camera position in the world
+  // The base is solid: its top is filled, and only the sides facing the camera are drawn.
+  uint16_t top_[RING_N], bot_[RING_N], centre_ = 0;
+  void drawBase(M5Canvas &cv, float ca, float sa) const;
 };

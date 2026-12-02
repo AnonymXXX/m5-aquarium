@@ -81,15 +81,13 @@ void SnowScene::build() {
   float q[40][3];
   auto fromQ = [&](int n) { for (int i = 0; i < n; i++) p[i] = {q[i][0], q[i][1], q[i][2]}; };
 
-  // Base: snowy top rim, bottom edge, and four corner posts.
+  // Base: a solid slab (outline rings for drawBase) with a snowy rim along the top.
+  roundedSquare(BASE_HALF, CORNER, 0, 6, 0, 0, q);
+  for (int i = 0; i < RING_N; i++) top_[i] = (uint16_t)point(q[i][0], q[i][1], 0);
+  roundedSquare(BASE_HALF, CORNER, -BASE_H, 6, 0, 0, q);
+  for (int i = 0; i < RING_N; i++) bot_[i] = (uint16_t)point(q[i][0], q[i][1], -BASE_H);
+  centre_ = (uint16_t)point(0, 0, 0);
   int n = roundedSquare(BASE_HALF - 0.02f, CORNER, 0, 6, 0, 0, q); fromQ(n); line(p, n, C_SNOW, true);
-  n = roundedSquare(BASE_HALF, CORNER, -BASE_H, 6, 0, 0, q); fromQ(n); line(p, n, C_BASE, true);
-  const float post = BASE_HALF - CORNER + CORNER * 0.7071f;  // middle of each corner arc
-  const float sg[4][2] = {{1, 1}, {-1, 1}, {-1, -1}, {1, -1}};
-  for (auto &c : sg) {
-    p[0] = {c[0] * post, c[1] * post, 0}; p[1] = {c[0] * post, c[1] * post, -BASE_H};
-    line(p, 2, C_BASE);
-  }
 
   // Wind-blown ridges in the snow, broken off under the bench.
   float bc = cosf(BENCH_ROT), bs = sinf(BENCH_ROT);
@@ -191,6 +189,8 @@ void SnowScene::init() {
   build();
   float gx = CAM[0][0], gy = CAM[0][1], gl = hypotf(gx, gy) + 1e-6f;
   rx_ = gx / gl; ry_ = gy / gl;
+  for (int j = 0; j < 3; j++)  // eye = -R^T t
+    eye_[j] = -(CAM[0][j] * CAM[0][3] + CAM[1][j] * CAM[1][3] + CAM[2][j] * CAM[2][3]);
   for (auto &f : flakes_) spawn(f, true);
 }
 
@@ -272,13 +272,52 @@ void SnowScene::print() const {
   Serial.printf("[snow] points=%d segments=%d angle=%.0f\n", ptN_, segN_, angle_ * RAD_TO_DEG);
 }
 
+// Solid base: the snowy top filled in a dim cool white, then each side that faces the camera
+// filled dark blue, brighter the more squarely it faces you, with its bottom edge and the
+// outline where the sides turn away. Back sides are not drawn, so nothing shows through.
+void SnowScene::drawBase(M5Canvas &cv, float ca, float sa) const {
+  for (int i = 0; i < RING_N; i++) if (pd_[top_[i]] < 0 || pd_[bot_[i]] < 0) return;
+  const uint16_t topFill = rgb565(26, 32, 46);
+  for (int i = 0; i < RING_N; i++) {
+    int j = (i + 1) % RING_N;
+    cv.fillTriangle(px_[centre_], py_[centre_], px_[top_[i]], py_[top_[i]], px_[top_[j]], py_[top_[j]], topFill);
+  }
+  bool vis[RING_N];
+  for (int i = 0; i < RING_N; i++) {
+    int j = (i + 1) % RING_N;
+    const P3 &a = pts_[top_[i]], &b = pts_[top_[j]];
+    float nx = b.y - a.y, ny = -(b.x - a.x), nl = hypotf(nx, ny) + 1e-6f;  // outward (ring runs CCW)
+    nx /= nl; ny /= nl;
+    float wnx = nx * ca - ny * sa, wny = nx * sa + ny * ca;
+    float mx = (a.x + b.x) * 0.5f, my = (a.y + b.y) * 0.5f;
+    float wmx = mx * ca - my * sa, wmy = mx * sa + my * ca;
+    float vx = eye_[0] - wmx, vy = eye_[1] - wmy, vz = eye_[2] + BASE_H * 0.5f;
+    float facing = (wnx * vx + wny * vy) / (sqrtf(vx * vx + vy * vy + vz * vz) + 1e-6f);
+    vis[i] = facing > 0;
+    if (!vis[i]) continue;
+    uint16_t side = rgb565((uint8_t)(14 + 22 * facing), (uint8_t)(26 + 40 * facing), (uint8_t)(60 + 80 * facing));
+    cv.fillTriangle(px_[top_[i]], py_[top_[i]], px_[top_[j]], py_[top_[j]], px_[bot_[j]], py_[bot_[j]], side);
+    cv.fillTriangle(px_[top_[i]], py_[top_[i]], px_[bot_[j]], py_[bot_[j]], px_[bot_[i]], py_[bot_[i]], side);
+  }
+  for (int i = 0; i < RING_N; i++) {
+    int j = (i + 1) % RING_N;
+    if (vis[i]) {
+      cv.drawLine(px_[bot_[i]], py_[bot_[i]] + 1, px_[bot_[j]], py_[bot_[j]] + 1, pal::Blue.g);
+      cv.drawLine(px_[bot_[i]], py_[bot_[i]], px_[bot_[j]], py_[bot_[j]], pal::Blue.c);
+    }
+    if (vis[i] != vis[j])  // the sides turn away at point j: outline the corner
+      cv.drawLine(px_[top_[j]], py_[top_[j]], px_[bot_[j]], py_[bot_[j]], pal::Blue.c);
+  }
+}
+
 void SnowScene::draw(M5Canvas &cv, float) const {
   cv.fillScreen(TFT_BLACK);
   uint16_t *buf = (uint16_t *)cv.getBuffer();
   float ca = cosf(angle_), sa = sinf(angle_);
   float inten = glow_ * flicker_;
+  drawBase(cv, ca, sa);
 
-  // Warm halo round the lantern, added under the lines.
+  // Warm halo round the lantern, added on top of the base so the snow under it glows warm.
   float lwx = LAMP_X * ca - LAMP_Y * sa, lwy = LAMP_X * sa + LAMP_Y * ca;
   float hx, hy, hd;
   if (project(lwx, lwy, LANTERN_Z, hx, hy, hd)) {
