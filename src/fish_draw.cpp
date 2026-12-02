@@ -19,6 +19,7 @@ struct Look {
   float fl;               // slow fin ripple
   float pf;               // pectoral fin beat
   float t;
+  bool far;               // far-away silhouette: no eyes / mouth (they'd be bright dots)
 };
 
 // Body profiles: (u, half height) from the snout to the tail root.
@@ -309,6 +310,7 @@ void drawShark(const Look &k) {
     p.line(u, -0.13f, u - 0.02f, 0.12f, k.Fg);
   }
   p.line(0.84f, 0.13f, 0.62f, 0.17f, k.Bg);
+  if (k.far) return;
   beady(p, 0.72f, -0.09f);
   mouth(p, 1.0f, 0.02f, k.f.chomp, k.B);
 }
@@ -325,7 +327,7 @@ void drawTurtle(const Look &k) {
   p.poly(rear, 3, k.F);
   p.poly(head, 6, k.B);
   p.line(1.37f, 0.1f, 1.24f, 0.12f, k.Bg);
-  beady(p, 1.17f, 0.02f);
+  if (!k.far) beady(p, 1.17f, 0.02f);
 
   static const float shell[][2] = {{0.95f, 0.06f}, {0.78f, -0.25f}, {0.45f, -0.48f}, {0.0f, -0.56f}, {-0.45f, -0.48f}, {-0.8f, -0.25f}, {-0.98f, 0.02f}};
   static const float rim[][2] = {{0.95f, 0.06f}, {0.5f, 0.21f}, {-0.3f, 0.21f}, {-0.98f, 0.02f}};
@@ -340,7 +342,7 @@ void drawTurtle(const Look &k) {
   p.line(0.34f, -0.3f, 0.3f, 0.2f, k.F);       // costal scutes
   p.line(0.0f, -0.36f, 0.02f, 0.21f, k.F);
   p.line(-0.34f, -0.3f, -0.3f, 0.2f, k.F);
-  mouth(p, 1.37f, 0.1f, k.f.chomp, k.B);
+  if (!k.far) mouth(p, 1.37f, 0.1f, k.f.chomp, k.B);
 }
 
 // Manta ray: curved wings flapping with lagging tips, shoulder marks, curled cephalic
@@ -357,7 +359,7 @@ void drawManta(const Look &k) {
     p.poly(trail, 3, k.B);
     p.line(0.22f, sd * 0.12f, 0.02f, sd * (0.28f + flap * 0.5f), k.Bg);
     p.poly(horn, 3, k.F);
-    beady(p, 0.44f, sd * 0.14f);
+    if (!k.far) beady(p, 0.44f, sd * 0.14f);
   }
   float pu = -0.48f, pv = 0;
   for (int i = 1; i <= 4; i++) {
@@ -365,7 +367,7 @@ void drawManta(const Look &k) {
     p.line(pu, pv, u, v, k.F);
     pu = u; pv = v;
   }
-  mouth(p, 0.62f, 0, k.f.chomp, k.B);
+  if (!k.far) mouth(p, 0.62f, 0, k.f.chomp, k.B);
 }
 
 }  // namespace
@@ -381,7 +383,8 @@ void drawFish(M5Canvas &cv, const Fish &f, float t) {
                sinf(f.phase) * 0.25f,
                sinf(f.phase * 0.9f + 1) * 0.06f,
                sinf(f.phase * 1.7f) * 0.08f,
-               t};
+               t,
+               false};
   switch (c.draw) {
     case D_SCHOOL: drawSchool(k, d, fx); break;
     case D_DANIO: drawDanio(k); break;
@@ -395,5 +398,17 @@ void drawFish(M5Canvas &cv, const Fish &f, float t) {
     case D_TURTLE: drawTurtle(k); break;
     case D_MANTA: drawManta(k); break;
     default: drawBlue(k); break;
+  }
+}
+
+void drawFarAnimal(M5Canvas &cv, const Fish &f, uint16_t c, uint16_t g, float t) {
+  float d = f.face >= 0 ? 1 : -1;
+  const Pen pen{cv, f.x, f.y, d * f.s, f.s};
+  const Look k{pen, f, c, g, c, g, 1, sinf(f.phase) * 0.25f, sinf(f.phase * 0.9f + 1) * 0.06f, sinf(f.phase * 1.7f) * 0.08f, t, true};
+  switch (speciesOf(f).draw) {
+    case D_SHARK: drawShark(k); break;
+    case D_TURTLE: drawTurtle(k); break;
+    case D_MANTA: drawManta(k); break;
+    default: break;  // only the big animals pass by far away
   }
 }

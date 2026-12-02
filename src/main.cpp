@@ -17,6 +17,7 @@
 #include "config.h"
 #include "crowd.h"
 #include "device_pose.h"
+#include "far.h"
 #include "fish.h"
 #include "food.h"
 #include "food_jar.h"
@@ -41,6 +42,7 @@ struct Aquarium {
   FoodPool food;
   FishTank fish;
   Visitors visitors;
+  FarLayer far;  // distant rocks and big animals passing by
   Crowd crowd;  // body boxes of all animals, rebuilt around the fish update
   Scenery scenery;
   Ripples ripples;
@@ -97,17 +99,19 @@ void simulate(const Tick &tk) {
   // The roster still sees last frame's crowd; fish then steer around a fresh one.
   aq.fish.updateRoster(tk.now, aq.food.anySinking(), aq.visitors.present(), aq.crowd);
   rebuildCrowd();
-  aq.fish.update(tk, aq.food, aq.crowd, aq.ripples, aq.pose.shakeAt());
+  aq.fish.update(tk, aq.food, aq.crowd, aq.pose.shakeAt());
   rebuildCrowd();
   aq.stats.frame(aq.crowd.anyOverlap());
 
   aq.visitors.update(tk, aq.food, aq.fish.slotsUsed(), aq.fish.targetSlots());
+  aq.far.update(tk);
   aq.ripples.update(tk.k);
   aq.scenery.update(tk.k, tk.t);
 }
 
 void render(float t) {
   canvas.fillScreen(TFT_BLACK);
+  aq.far.draw(canvas, t);
   aq.scenery.draw(canvas, t, aq.reef);
   aq.ripples.draw(canvas);
   aq.visitors.draw(canvas, t);
@@ -132,6 +136,7 @@ void logTrace(uint32_t now) {
                 aq.food.count());
   aq.fish.trace(now);
   aq.visitors.trace(now);
+  aq.far.trace(now);
 }
 
 void logStats(uint32_t now) {
@@ -144,6 +149,7 @@ void logStats(uint32_t now) {
   s.jellyState = aq.visitors.state(Visitors::JELLY);
   s.horseState = aq.visitors.state(Visitors::HORSE);
   s.crabState = aq.visitors.state(Visitors::CRAB);
+  s.far = aq.far.present();
   s.phone = aq.ble.connected(); s.bleMsgs = aq.ble.messages();
   s.bleConnects = aq.ble.connects(); s.bleDisconnects = aq.ble.disconnects();
   s.resInView = aq.fish.residentsInView(); s.residents = aq.reef.residents();
@@ -171,6 +177,7 @@ void setup() {
   aq.reef.begin();
   uint32_t now = millis();
   aq.visitors.init(now, aq.reef);
+  aq.far.init(now);
   aq.fish.init(now, aq.crowd, aq.visitors.present(), aq.reef);
   aq.scenery.init();
   aq.ble.begin();

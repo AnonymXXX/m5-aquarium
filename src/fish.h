@@ -6,14 +6,13 @@
 
 class FoodPool;
 class Crowd;
-class Ripples;
 class Reef;
 
 // How a species is drawn (see fish_draw.cpp).
 enum Draw : uint8_t { D_OVAL, D_DANIO, D_ANGEL, D_PUFFER, D_CLOWN, D_SHARK, D_TURTLE, D_MANTA, D_GOLD, D_ANGLER, D_SCHOOL, D_TANG };
 // Habits: cruise / graceful / dart-and-stop / host anemone / puffer / bottom forager /
-// ambush / school / long laps / never-stop patrol / surface to breathe / glide.
-enum Habit : uint8_t { H_CRUISE, H_GRACEFUL, H_DART, H_HOST, H_PUFFER, H_FORAGE, H_AMBUSH, H_SCHOOL, H_LAP, H_PATROL, H_BREATHE, H_GLIDE };
+// ambush / school / long laps / far: big animals that only pass by in the distance (far.h).
+enum Habit : uint8_t { H_CRUISE, H_GRACEFUL, H_DART, H_HOST, H_PUFFER, H_FORAGE, H_AMBUSH, H_SCHOOL, H_LAP, H_FAR };
 // The kind of home a species settles in (see reef.h). Big animals only ever pass by.
 enum HomeKind : uint8_t { HK_NONE, HK_ANEMONE, HK_WEED, HK_CORAL, HK_SAND, HK_CAVE };
 
@@ -22,7 +21,6 @@ struct Species {
   Draw draw;
   float s;            // base size in px
   Neon body, fin;
-  uint8_t slots;      // tank slots it takes (big animals take 2)
   float speed;
   Habit hab;
   float zTop, zBot;   // preferred water layer, 0 = surface, 1 = floor
@@ -51,10 +49,9 @@ struct Fish {
   bool chasing;
   uint32_t reactAt;    // short delay before reacting to food
   uint32_t retargetAt;
-  uint8_t mode;        // habit sub-state (dart/stop, going up to breathe, ...)
+  uint8_t mode;        // habit sub-state (dart / stop)
   float timer;
   float puff;          // puffer inflation 0..1
-  uint32_t eventAt;
   uint16_t uid;        // individual number, for the behaviour trace
   int8_t home;         // resident: index into HOMES; -1 = visitor
   float glow;          // 1 when it just settled in, fades out (a ring around it)
@@ -71,11 +68,11 @@ class FishTank {
   // Visitors leave (or settle) when their time is up, residents go exploring and come back,
   // and new visitors swim in. Food in the water brings arrivals and away residents sooner.
   void updateRoster(uint32_t now, bool foodSinking, int visitorsPresent, const Crowd &crowd);
-  void update(const Tick &tk, FoodPool &food, const Crowd &crowd, Ripples &ripples, uint32_t shakeAt);
+  void update(const Tick &tk, FoodPool &food, const Crowd &crowd, uint32_t shakeAt);
   void addBodies(Crowd &crowd) const;
   void draw(M5Canvas &cv, float t) const;
 
-  int slotsUsed() const;  // slots taken by fish that are not leaving
+  int slotsUsed() const;  // fish that are not leaving (each takes one tank slot)
   int targetSlots() const { return targetSlots_; }
   int alive() const;
   int fullCount() const;

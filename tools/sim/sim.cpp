@@ -8,6 +8,7 @@
 // reef, age <days>, speed <x>, feed <n>, time <epoch> <tz>, trace 0|1.
 #include <random>
 #include "crowd.h"
+#include "far.h"
 #include "fish.h"
 #include "food.h"
 #include "reef.h"
@@ -27,6 +28,7 @@ Reef reef;
 FoodPool food;
 FishTank fish;
 Visitors visitors;
+FarLayer far;
 Crowd crowd;
 Ripples ripples;
 Scenery scenery;
@@ -71,6 +73,7 @@ int main(int argc, char **argv) {
   sim::nowMs = 1000;
   reef.begin();
   visitors.init(sim::nowMs, reef);
+  far.init(sim::nowMs);
   fish.init(sim::nowMs, crowd, visitors.present(), reef);
   scenery.init();
   size_t next = 0;
@@ -89,9 +92,10 @@ int main(int argc, char **argv) {
     food.update(tk, 0, ripples);
     fish.updateRoster(tk.now, food.anySinking(), visitors.present(), crowd);
     rebuildCrowd();
-    fish.update(tk, food, crowd, ripples, 0);
+    fish.update(tk, food, crowd, 0);
     rebuildCrowd();
     visitors.update(tk, food, fish.slotsUsed(), fish.targetSlots());
+    far.update(tk);
     ripples.update(tk.k);
     scenery.update(tk.k, tk.t);
     if (trace::on && sim::nowMs - lastTrace >= 1000) {
@@ -100,6 +104,7 @@ int main(int argc, char **argv) {
              fish.residentsInView(), fish.targetSlots(), fish.slotsUsed(), visitors.present(), food.count());
       fish.trace(sim::nowMs);
       visitors.trace(sim::nowMs);
+      far.trace(sim::nowMs);
     }
   }
   return 0;

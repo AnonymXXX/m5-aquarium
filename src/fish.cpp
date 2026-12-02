@@ -9,31 +9,28 @@
 static_assert(FishTank::N + 3 <= Crowd::MAX, "crowd must hold every fish plus the 3 visitors");
 
 const Species SPECIES[SPECIES_N] = {
-    // name, draw, size, body, fin, slots, speed, habit, layer top, layer bottom, home
-    {"blue", D_OVAL, 14, pal::Blue, pal::Cyan, 1, 1.0f, H_CRUISE, 0.2f, 0.7f, HK_CORAL},
-    {"angelfish", D_ANGEL, 13, pal::Yellow, pal::Orange, 1, 0.9f, H_GRACEFUL, 0.15f, 0.6f, HK_WEED},
-    {"green", D_DANIO, 9, pal::Green, pal::Yellow, 1, 1.1f, H_DART, 0.25f, 0.75f, HK_WEED},
-    {"clownfish", D_CLOWN, 11, pal::Orange, pal::White, 1, 1.0f, H_HOST, 0.6f, 1.0f, HK_ANEMONE},
-    {"puffer", D_PUFFER, 11, pal::Lime, pal::Yellow, 1, 0.7f, H_PUFFER, 0.4f, 0.85f, HK_CAVE},
-    {"goldfish", D_GOLD, 11, pal::Red, pal::Orange, 1, 0.8f, H_FORAGE, 0.45f, 0.9f, HK_SAND},
-    {"angler", D_ANGLER, 13, pal::Pink, pal::Yellow, 1, 0.7f, H_AMBUSH, 0.72f, 1.0f, HK_CAVE},
-    {"tetras", D_SCHOOL, 5, pal::Cyan, pal::Red, 1, 1.3f, H_SCHOOL, 0.2f, 0.6f, HK_WEED},
-    {"tang", D_TANG, 12, pal::Sky, pal::Yellow, 1, 1.0f, H_LAP, 0.1f, 0.5f, HK_CORAL},
-    {"shark", D_SHARK, 20, pal::White, pal::Sky, 2, 1.1f, H_PATROL, 0.25f, 0.6f, HK_NONE},
-    {"turtle", D_TURTLE, 17, pal::Teal, pal::Green, 2, 0.6f, H_BREATHE, 0.35f, 0.8f, HK_NONE},
-    {"manta", D_MANTA, 18, pal::Purple, pal::Pink, 2, 0.7f, H_GLIDE, 0.1f, 0.45f, HK_NONE},
+    // name, draw, size, body, fin, speed, habit, layer top, layer bottom, home
+    {"blue", D_OVAL, 14, pal::Blue, pal::Cyan, 1.0f, H_CRUISE, 0.2f, 0.7f, HK_CORAL},
+    {"angelfish", D_ANGEL, 13, pal::Yellow, pal::Orange, 0.9f, H_GRACEFUL, 0.15f, 0.6f, HK_WEED},
+    {"green", D_DANIO, 9, pal::Green, pal::Yellow, 1.1f, H_DART, 0.25f, 0.75f, HK_WEED},
+    {"clownfish", D_CLOWN, 11, pal::Orange, pal::White, 1.0f, H_HOST, 0.6f, 1.0f, HK_ANEMONE},
+    {"puffer", D_PUFFER, 11, pal::Lime, pal::Yellow, 0.7f, H_PUFFER, 0.4f, 0.85f, HK_CAVE},
+    {"goldfish", D_GOLD, 11, pal::Red, pal::Orange, 0.8f, H_FORAGE, 0.45f, 0.9f, HK_SAND},
+    {"angler", D_ANGLER, 13, pal::Pink, pal::Yellow, 0.7f, H_AMBUSH, 0.72f, 1.0f, HK_CAVE},
+    {"tetras", D_SCHOOL, 5, pal::Cyan, pal::Red, 1.3f, H_SCHOOL, 0.2f, 0.6f, HK_WEED},
+    {"tang", D_TANG, 12, pal::Sky, pal::Yellow, 1.0f, H_LAP, 0.1f, 0.5f, HK_CORAL},
+    {"shark", D_SHARK, 20, pal::White, pal::Sky, 1.1f, H_FAR, 0.25f, 0.6f, HK_NONE},
+    {"turtle", D_TURTLE, 17, pal::Teal, pal::Green, 0.6f, H_FAR, 0.35f, 0.8f, HK_NONE},
+    {"manta", D_MANTA, 18, pal::Purple, pal::Pink, 0.7f, H_FAR, 0.1f, 0.45f, HK_NONE},
 };
 
 // ---------- body extents ----------
 static float bodyRy(const Fish &f) {
   float s = f.s * f.grow;
   switch (speciesOf(f).draw) {
-    case D_SHARK: return s * 0.3f;
     case D_ANGEL: return s * 0.9f;
     case D_PUFFER: return s * 0.75f * (1 + 0.45f * f.puff);
     case D_ANGLER: return s * 0.75f;
-    case D_TURTLE: return s * 0.6f;
-    case D_MANTA: return s * 0.8f;
     case D_SCHOOL: return 12;
     default: return s * 0.62f;
   }
@@ -44,9 +41,7 @@ static float bodyRx(const Fish &f) {
   float s = f.s * f.grow;
   switch (speciesOf(f).draw) {
     case D_SCHOOL: return 22;
-    case D_MANTA: return s * 1.2f;
     case D_PUFFER: return s * (0.9f + 0.35f * f.puff);
-    case D_TURTLE: case D_SHARK: return s * 1.4f;
     default: return s * 1.3f;
   }
 }
@@ -79,7 +74,7 @@ void FishTank::pickTarget(Fish &f, uint32_t now, const Crowd &crowd) const {
       case H_FORAGE:  // goldfish often nose along the bottom
         if (frand(0, 1) < 0.4f) y = FLOOR_Y - ry - 4;
         break;
-      case H_LAP: case H_PATROL: case H_GLIDE:  // head for the other end of the tank
+      case H_LAP:  // head for the other end of the tank
         x = f.x < W / 2 ? frand(W - 80, W - 45) : frand(45, 80);
         break;
       case H_DART:  // short hops only, bouncing off the side walls (clamping parked it there)
@@ -104,9 +99,11 @@ void FishTank::pickTarget(Fish &f, uint32_t now, const Crowd &crowd) const {
     case H_SCHOOL: dur = frand(2000, 4000); break;
     case H_AMBUSH: dur = frand(10000, 20000); break;
     case H_HOST: dur = frand(1500, 3000); break;
-    case H_LAP: case H_PATROL: case H_GLIDE: dur = 15000; break;
+    case H_LAP: dur = 15000; break;
     default: dur = frand(3000, 8000);
   }
+  // Going home: enough time to get there and hang around a bit, even for slow swimmers.
+  if (goHome && c.hab != H_DART) dur = fmaxf(dur, frand(9000, 16000));
   f.retargetAt = now + (uint32_t)dur;
 }
 
@@ -129,7 +126,7 @@ void FishTank::trace(uint32_t now) const {
 // ---------- roster ----------
 int FishTank::slotsUsed() const {
   int n = 0;
-  for (auto &f : fish_) if (f.on && f.state != 2) n += speciesOf(f).slots;
+  for (auto &f : fish_) n += f.on && f.state != 2;
   return n;
 }
 
@@ -184,7 +181,6 @@ Fish *FishTank::place(int sp, bool inside, uint32_t now, const Crowd &crowd) {
     f.vx = fromRight ? -0.6f : 0.6f;
   }
   f.face = f.vx >= 0 ? 1 : -1;
-  f.eventAt = now + (uint32_t)frand(15000, 40000);
   f.phase = frand(0, 6);
   f.appetite = c.draw == D_SCHOOL ? 16 : 12 + fminf(f.s, 16) * 0.4f + frand(0, 3);  // 14-22 bites
   f.sat = frand(0, f.appetite * 0.2f);
@@ -193,17 +189,15 @@ Fish *FishTank::place(int sp, bool inside, uint32_t now, const Crowd &crowd) {
 
 // Picks a species that is not a resident, not in the tank, does not share a body colour
 // with anyone present and fits the slot budget. inside=true places it directly in the tank.
+// Big animals never come in: they only pass by far away (far.h).
 bool FishTank::spawnVisitor(bool inside, uint32_t now, const Crowd &crowd, int visitorsPresent) {
   int used = slotsUsed() + visitorsPresent;
-  bool hasBig = false;
-  for (auto &f : fish_) if (f.on && speciesOf(f).slots > 1) hasBig = true;
   int cand[SPECIES_N], n = 0;
   for (int i = 0; i < SPECIES_N; i++) {
     const Species &c = SPECIES[i];
     if (reef_->resident(i)) continue;
     if (goneAt_[i] && now - goneAt_[i] < 60000) continue;  // just left: no U-turn
-    if (used + c.slots > targetSlots_) continue;
-    if (c.slots > 1 && hasBig) continue;
+    if (c.hab == H_FAR || used + 1 > targetSlots_) continue;
     bool clash = false;
     for (auto &f : fish_)
       if (f.on && (f.sp == i || speciesOf(f).body.c == c.body.c)) clash = true;
@@ -330,7 +324,7 @@ void FishTank::updateRoster(uint32_t now, bool foodSinking, int visitorsPresent,
     bool came = false;
     if (residentsInView() < RES_ON_MAX)  // residents coming home go first
       for (int sp = 0; sp < SPECIES_N && !came; sp++)
-        if (dueBack(sp) && used() + SPECIES[sp].slots <= targetSlots_) came = spawnResident(sp, false, now, crowd);
+        if (dueBack(sp) && used() < targetSlots_) came = spawnResident(sp, false, now, crowd);
     if (!came && used() < targetSlots_) spawnVisitor(false, now, crowd, visitorsPresent);
     nextSpawnAt_ = now + (uint32_t)frand(8000, 16000);
   }
@@ -353,7 +347,7 @@ void FishTank::draw(M5Canvas &cv, float t) const {
 }
 
 // ---------- behaviour ----------
-void FishTank::update(const Tick &tk, FoodPool &food, const Crowd &crowd, Ripples &ripples, uint32_t shakeAt) {
+void FishTank::update(const Tick &tk, FoodPool &food, const Crowd &crowd, uint32_t shakeAt) {
   const float k = tk.k;
   const uint32_t now = tk.now;
   for (auto &f : fish_) {
@@ -364,11 +358,11 @@ void FishTank::update(const Tick &tk, FoodPool &food, const Crowd &crowd, Ripple
     float d = f.face >= 0 ? 1 : -1;
     float mx = f.x + d * reach, my = f.y;  // mouth
 
-    // Puffer: inflates when the tank is shaken or a big animal comes close, then slowly deflates.
+    // Puffer: inflates when the tank is shaken or the anglerfish strikes close by, then slowly deflates.
     if (c.hab == H_PUFFER) {
       bool threat = now - shakeAt < 2500;
       for (auto &g : fish_)
-        if (g.on && &g != &f && speciesOf(g).slots > 1 && fabsf(g.x - f.x) < 60 && fabsf(g.y - f.y) < 40) threat = true;
+        if (g.on && &g != &f && speciesOf(g).hab == H_AMBUSH && g.chasing && fabsf(g.x - f.x) < 60 && fabsf(g.y - f.y) < 40) threat = true;
       f.puff += ((threat ? 1.0f : 0.0f) - f.puff) * clampf((threat ? 0.15f : 0.02f) * k, 0, 1);
     }
     float ry = bodyRy(f);
@@ -436,30 +430,13 @@ void FishTank::update(const Tick &tk, FoodPool &food, const Crowd &crowd, Ripple
         case H_AMBUSH: base = 0.2f; acc = 0.03f; break;
         case H_SCHOOL: base = 1.0f * c.speed; acc = 0.08f; break;
         case H_LAP: base = 0.75f * c.speed; break;
-        case H_PATROL: base = 0.85f * c.speed; acc = 0.025f; break;
-        case H_GLIDE: base = 0.6f * c.speed; acc = 0.02f; break;
-        case H_BREATHE:
-          // Turtle: every so often swims up to breathe at the surface.
-          base = 0.45f; acc = 0.03f;
-          if (f.mode == 0 && now > f.eventAt) {
-            f.mode = 1; f.tx = clampf(f.x + frand(-40, 40), 50, W - 50); f.ty = SURFACE_Y;
-          }
-          if (f.mode == 1) {
-            mayRetarget = false;
-            if (f.y <= SURFACE_Y + ry * 0.6f + 4) { f.mode = 2; f.timer = 2.5f; ripples.add(f.x + f.face * s * 1.2f); }
-          } else if (f.mode == 2) {
-            mayRetarget = false; base = 0.05f;
-            f.timer -= k * 0.033f;
-            if (f.timer <= 0) { f.mode = 0; f.eventAt = now + (uint32_t)frand(40000, 60000); pickTarget(f, now, crowd); }
-          }
-          break;
         default: break;
       }
       if (f.state == 0) base = fmaxf(base, 0.55f * c.speed);  // swim in properly, lurk once inside
       if (mayRetarget && (now > f.retargetAt || arrived)) pickTarget(f, now, crowd);
       dx = f.tx - f.x; dy = f.ty - f.y;
       dist = sqrtf(dx * dx + dy * dy) + 0.001f;
-      bool steady = c.hab == H_PATROL || c.hab == H_LAP || c.hab == H_GLIDE;
+      bool steady = c.hab == H_LAP;
       sp = base * (steady ? 1.0f : fminf(1.0f, dist / 20.0f + 0.3f));
       ax = dx / dist * sp; ay = dy / dist * sp * 0.7f;
       if (c.hab == H_PUFFER) ay += sinf(tk.t * 1.5f + f.phase * 0.1f) * 0.08f;  // gentle bob
@@ -477,14 +454,6 @@ void FishTank::update(const Tick &tk, FoodPool &food, const Crowd &crowd, Ripple
     }
 
     f.vx += (ax - f.vx) * a; f.vy += (ay - f.vy) * a;
-    // Sharks never stop swimming.
-    if (c.hab == H_PATROL && !best) {
-      float v = sqrtf(f.vx * f.vx + f.vy * f.vy);
-      if (v < 0.55f) {
-        if (v < 0.01f) { f.vx = f.face * 0.55f; f.vy = 0; }
-        else { f.vx *= 0.55f / v; f.vy *= 0.55f / v; }
-      }
-    }
     f.x += f.vx * k; f.y += f.vy * k;
 
     float minY = SURFACE_Y + ry * 0.6f + 2, maxY = FLOOR_Y - ry - 2;
@@ -499,7 +468,7 @@ void FishTank::update(const Tick &tk, FoodPool &food, const Crowd &crowd, Ripple
       f.on = false;
       continue;
     }
-    if (fabsf(f.vx) > 0.06f) f.face += ((f.vx > 0 ? 1 : -1) - f.face) * clampf((c.hab == H_GLIDE || c.hab == H_PATROL ? 0.05f : 0.12f) * k, 0, 1);
+    if (fabsf(f.vx) > 0.06f) f.face += ((f.vx > 0 ? 1 : -1) - f.face) * clampf(0.12f * k, 0, 1);
     f.phase += k * (0.18f + fabsf(f.vx) * 0.35f);
     f.chomp = fmaxf(0, f.chomp - 0.08f * k);
     f.glow = fmaxf(0, f.glow - 0.012f * k);

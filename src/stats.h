@@ -8,6 +8,7 @@ struct StatsSnapshot {
   float accX, accY, accZ, tiltDeg, jarAngle;
   int jarStock, food, fullFish, aliveFish;
   int jellyState, horseState, crabState;
+  bool far;  // a big animal passing in the distance
   bool phone;
   int bleMsgs, bleConnects, bleDisconnects;
   int resInView, residents;

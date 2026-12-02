@@ -130,8 +130,8 @@ def main(path):
         settle = f.ev('settle')
         trips = f.ev('trip')
 
-        # near home: residents in the tank (state 1), within 70 px of their home's x
-        res_in = [s for s in sm if s[1] == 'R' and s[3] == 1 and s[2] >= 0]
+        # near home: residents in the tank (state 1) and not chasing food, within 70 px of their home's x
+        res_in = [s for s in sm if s[1] == 'R' and s[3] == 1 and s[2] >= 0 and not s[9]]
         near = None
         if res_in:
             near = sum(abs(s[4] - HOMES[s[2]][1]) < 70 for s in res_in) / len(res_in)
@@ -171,8 +171,9 @@ def main(path):
         for a, b in runs(sm, lambda s: s[9] == 1, 10):
             if not any(a <= t <= b + 1000 for t in eats):
                 issue(a, f'#{uid} {f.sp} chased food for {(b - a) / 1000:.0f}s without a bite')
-        # clownfish flit about the anemone and tetras wheel as a school: they turn a lot by design
-        if fpm > (40 if f.sp in ('clownfish', 'tetras') else 20) and view > 30:
+        # clownfish flit about the anemone, tetras wheel as a school and the danio darts and stops:
+        # they turn a lot by design
+        if fpm > (40 if f.sp in ('clownfish', 'tetras') else 30 if f.sp == 'green' else 20) and view > 30:
             issue(sm[0][0], f'#{uid} {f.sp} turns around {fpm:.0f} times a minute')
         # settling: right home kind, home already grown
         for ms, _, h in settle:
@@ -182,6 +183,8 @@ def main(path):
                 issue(ms, f'#{uid} {f.sp} settled in a {hk} home (wants {kind})')
             if age < unlock:
                 issue(ms, f'#{uid} {f.sp} settled in home {h} before it grew (age {age:.2f}d < {unlock})')
+        if kind is None:
+            issue(sm[0][0], f'#{uid} {f.sp} is a big animal but swam into the tank (they only pass far away)')
         if kind is None and (settle or 'R' in roles):
             issue(sm[0][0], f'#{uid} {f.sp} is a big animal but became a resident')
 
@@ -227,6 +230,29 @@ def main(path):
             gone_at[sp] = ms
         elif ev == 'enter' and sp in gone_at and ms - gone_at[sp] < 20000:
             issue(ms, f'{sp} comes back in {(ms - gone_at[sp]) / 1000:.0f}s after leaving')
+
+    # far layer: one big animal at a time, crossing at a leisurely pace
+    far = defaultdict(list)
+    for ms, kind, st, x, y in other:
+        if kind.startswith('far-'):
+            far[ms].append((kind, x, y))
+    if any(len(v) > 1 for v in far.values()):
+        issue(t0, 'two far animals at once')
+    passes, cur = [], None
+    for ms in sorted(far):
+        if cur and ms - cur[1] <= 1500:
+            cur[1] = ms
+        else:
+            cur = [ms, ms, far[ms][0][0]]
+            passes.append(cur)
+    for a, b, kind in passes:
+        cut = a == min(far) or reef[-1]['ms'] - b < 2000  # still crossing when the trace started / ended
+        if not cut and not (25 <= (b - a) / 1000 <= 120):
+            issue(a, f'{kind} takes {(b - a) / 1000:.0f}s to cross')
+        ys = [y for ms in far if a <= ms <= b for _, _, y in far[ms]]
+        if ys and (min(ys) < SURFACE_Y + 20 or max(ys) > FLOOR_Y - 50):
+            issue(a, f'{kind} leaves the far band (y {min(ys):.0f}-{max(ys):.0f})')
+    print(f'\n## Far layer\n\n- {len(passes)} passes: ' + ', '.join(f'{k[4:]} {(b - a) / 1000:.0f}s' for a, b, k in passes[:20]))
 
     # ---- residents: stays and trips in reef time ----
     print('\n## Residents: stays and trips (reef clock)\n')
