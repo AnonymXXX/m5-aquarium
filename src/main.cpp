@@ -16,7 +16,7 @@
 //   the phone does, "reset" starts a new reef and reboots, "trace 1|0" turns the per-fish
 //   behaviour trace on / off (trace.h), "speed <x>" runs the reef clock x times faster.
 //   "near 1|0|auto" pretends someone is (not) at the glass, "knock <x> <y>" taps the glass,
-//   "ps" prints the proximity reading, "taplog 1|0" prints every bump the accelerometer feels.
+//   "hour <h>|auto" pretends it is that hour of the day, "ps" prints the proximity reading, "taplog 1|0" prints every bump the accelerometer feels.
 //
 // This file only wires the modules together; each one owns its own state.
 #include <M5Unified.h>
@@ -28,6 +28,7 @@
 #include "fish.h"
 #include "food.h"
 #include "neon.h"
+#include "night.h"
 #include "proximity.h"
 #include "reef.h"
 #include "scenery.h"
@@ -58,6 +59,7 @@ struct Aquarium {
   Ripples ripples;
   Stats stats;
   SnowScene snow;
+  NightLayer night;  // day and night by the real clock
   Preferences scenePrefs;
   uint8_t scene = 0;    // SCENE_AQUARIUM / SCENE_SNOW
   uint32_t nearTapAt = 0;  // last single tap on the near edge, for the double tap that switches
@@ -117,6 +119,7 @@ void handleSerial(float t) {
     else if (!strncmp(line, "near ", 5)) aq.prox.force(!strcmp(line + 5, "auto") ? -1 : atoi(line + 5));
     else if (!strncmp(line, "knock ", 6)) { char *e; float x = strtof(line + 6, &e); aq.fish.knock(x, strtof(e, nullptr), millis()); }
     else if (!strcmp(line, "scene")) switchScene();
+    else if (!strncmp(line, "hour ", 5)) aq.night.forceHour(!strcmp(line + 5, "auto") ? -1 : atof(line + 5));
     else if (!strcmp(line, "turn")) aq.snow.print();
     else if (!strcmp(line, "tapdbg")) aq.tap.debug();
     else if (!strncmp(line, "taplog ", 7)) aq.tap.setLog(atoi(line + 7) != 0);
@@ -138,8 +141,10 @@ void simulate(const Tick &tk) {
   if (aq.ble.takeTime(epoch, tz)) aq.reef.setTime(epoch, tz);
   aq.reef.update(tk.now);
   aq.ble.update(tk, aq.food);  // food poured in the snow scene waits above the tank
-  if (aq.scene == SCENE_SNOW) { aq.snow.update(tk, near); aq.stats.frame(false); return; }
+  aq.night.update(tk, aq.reef);
+  if (aq.scene == SCENE_SNOW) { aq.snow.update(tk, near, aq.night.level()); aq.stats.frame(false); return; }
   aq.fish.setViewer(near, tk.now);
+  aq.fish.setNight(aq.night.level(), tk.now);
   aq.food.update(tk, aq.pose.tiltDeg(), aq.ripples);
 
   // The roster still sees last frame's crowd; fish then steer around a fresh one.
@@ -168,6 +173,12 @@ void render(float t) {
   aq.visitors.draw(canvas, t);
   aq.food.draw(canvas);
   aq.fish.draw(canvas, t);
+  if (aq.night.level() > 0.01f) {
+    aq.night.darken(canvas);
+    aq.night.drawGlow(canvas, t);
+    aq.visitors.drawJelly(canvas, t);  // the jellyfish and the food stay bright in the dark
+    aq.food.draw(canvas);
+  }
   if (aq.ble.connected()) {
     // small dot in the corner: the phone food jar is connected
     canvas.drawCircle(310, 9, 4, pal::Cyan.g);
@@ -180,9 +191,9 @@ void logTrace(uint32_t now) {
   static uint32_t last = 0;
   if (!trace::on || now - last < 1000) return;
   last = now;
-  Serial.printf("T %lu R %lu %.3f %d %d %d %d %d\n", (unsigned long)now, (unsigned long)aq.reef.now(), aq.reef.ageDays(),
-                aq.fish.residentsInView(), aq.fish.targetSlots(), aq.fish.slotsUsed(), aq.visitors.present(),
-                aq.food.count());
+  Serial.printf("T %lu R %lu %.3f %d %d %d %d %d %.2f\n", (unsigned long)now, (unsigned long)aq.reef.now(),
+                aq.reef.ageDays(), aq.fish.residentsInView(), aq.fish.targetSlots(), aq.fish.slotsUsed(),
+                aq.visitors.present(), aq.food.count(), aq.night.level());
   aq.fish.trace(now);
   aq.visitors.trace(now);
   aq.far.trace(now);
@@ -232,6 +243,7 @@ void setup() {
   aq.far.init(now);
   aq.fish.init(now, aq.crowd, aq.visitors.present(), aq.reef);
   aq.scenery.init();
+  aq.night.init();
   aq.snow.init();
   aq.scenePrefs.begin("scene", false);
   aq.scene = aq.scenePrefs.getUChar("id", SCENE_AQUARIUM) % SCENE_N;

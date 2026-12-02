@@ -42,6 +42,7 @@ class Reef {
 
   uint32_t now() const { return clock_.now(); }
   bool clockReal() const { return clock_.real(); }
+  int tzMin() const { return tzMin_; }  // the phone's UTC offset
   bool rtcValid() const { return clock_.rtcValid(); }
   void setTime(uint32_t epoch, int tzMin);  // from the phone
   void setSpeed(float x) { clock_.setSpeed(x); }  // testing: reef clock x times faster

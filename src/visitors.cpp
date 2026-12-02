@@ -225,8 +225,12 @@ void Visitors::trace(uint32_t now) const {
       Serial.printf("T %lu X %s %d %.0f %.0f\n", (unsigned long)now, names[i], visit_[i].state, xs[i], ys[i]);
 }
 
+void Visitors::drawJelly(M5Canvas &cv, float t) const {
+  if (visit_[JELLY].state != V_OFF) ::drawJelly(cv, jelly_, t);
+}
+
 void Visitors::draw(M5Canvas &cv, float t) const {
-  if (visit_[JELLY].state != V_OFF) drawJelly(cv, jelly_, t);
+  if (visit_[JELLY].state != V_OFF) ::drawJelly(cv, jelly_, t);
   if (visit_[CRAB].state != V_OFF) drawCrab(cv, crab_, t);
   if (visit_[HORSE].state != V_OFF) drawSeahorse(cv, horse_, t);
 }

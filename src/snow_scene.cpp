@@ -226,7 +226,7 @@ bool SnowScene::project(float x, float y, float z, float &sx, float &sy, float &
   return true;
 }
 
-void SnowScene::update(const Tick &tk, bool near) {
+void SnowScene::update(const Tick &tk, bool near, float night) {
   const float k = tk.k;
   // The turntable turns smoothly, a little every frame.
   float turns = tk.t / TURN_S;
@@ -240,7 +240,7 @@ void SnowScene::update(const Tick &tk, bool near) {
   }
 
   gust_ *= powf(0.97f, k);
-  glow_ += ((near ? 1.35f : 1.0f) - glow_) * clampf(0.05f * k, 0, 1);
+  glow_ += ((near ? 1.35f : 1.0f) * (0.85f + 0.3f * night) - glow_) * clampf(0.05f * k, 0, 1);
   flicker_ = 0.92f + 0.05f * sinf(tk.t * 7.3f) + 0.03f * sinf(tk.t * 17.1f);
   float breeze = 0.0012f * sinf(tk.t * 0.13f) + 0.0006f * sinf(tk.t * 0.41f + 1);
   float wind = breeze + 0.012f * gust_;  // along the camera's screen-right, m per frame

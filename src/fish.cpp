@@ -54,9 +54,37 @@ static float zoneY(const Species &c, float r) {
 // Picks the next destination for the fish's habit: sample a few points in its
 // water layer and keep the one farthest from everybody else.
 // Residents spend about half their time around their home.
+bool FishTank::asleep(const Fish &f) const {
+  return night_ > 0.6f && f.state == 1 && speciesOf(f).hab != H_AMBUSH;
+}
+
+void FishTank::setNight(float night, uint32_t now) {
+  bool was = night_ > 0.6f, is = night > 0.6f;
+  night_ = night;
+  if (was == is) return;
+  for (auto &f : fish_) {
+    if (!f.on) continue;
+    f.retargetAt = now; f.mode = 0;  // off to bed / waking up
+    if (is) f.look = 0;              // nobody stays up watching
+    else if (viewer_ && f.state == 1) startLooking(f, now);  // morning, and someone is there
+  }
+}
+
 void FishTank::pickTarget(Fish &f, uint32_t now, const Crowd &crowd) const {
   const Species &c = speciesOf(f);
   float ry = bodyRy(f);
+  if (asleep(f)) {
+    // A resting place low down: by its home (a resident), or below where it is (a visitor).
+    float x = f.x, y;
+    if (f.home >= 0) reef_->homeSpot(f.home, ry, x, y);
+    if (c.hab == H_HOST) { f.tx = x; f.ty = FLOOR_Y - 14; }
+    else {
+      f.tx = clampf(x + frand(-15, 15), 50, W - 50);
+      f.ty = FLOOR_Y - ry - frand(4, 14);
+    }
+    f.retargetAt = now + (uint32_t)frand(15000, 30000);
+    return;
+  }
   float bx = f.x, by = f.y, bs = -1;
   // Decided once, so all candidates are home spots: home is usually not the emptiest water.
   bool goHome = f.home >= 0 && c.hab != H_HOST && (f.glow > 0 || frand(0, 1) < 0.55f);
@@ -302,6 +330,8 @@ void FishTank::updateRoster(uint32_t now, bool foodSinking, int visitorsPresent,
       } else {
         leave(f);
       }
+    } else if (ep >= rf.kin(f.sp).until && night_ > 0.5f && residentsInView() <= RES_ON_MAX) {
+      reef_->kin(f.sp).until = ep + (uint32_t)frand(STAY_MIN_S, STAY_MAX_S);  // asleep at home, no trips
     } else if (ep >= rf.kin(f.sp).until && (!mealtime || residentsInView() > RES_ON_MAX)) {
       bool waiting = false;
       for (int sp = 0; sp < SPECIES_N; sp++) waiting |= dueBack(sp);
@@ -321,13 +351,14 @@ void FishTank::updateRoster(uint32_t now, bool foodSinking, int visitorsPresent,
   if ((foodSinking || active == 0) && used() < targetSlots_ && nextSpawnAt_ > now + 3000)
     nextSpawnAt_ = now + (uint32_t)frand(1500, 3000);
   if (now >= nextSpawnAt_) {
-    targetSlots_ = 4 + (esp_random() % 2) + (frand(0, 1) < 0.25f ? 1 : 0);  // 4-6, visitors included
+    targetSlots_ = night_ > 0.5f ? 3 + (esp_random() % 2)                     // 3-4 at night
+                                 : 4 + (esp_random() % 2) + (frand(0, 1) < 0.25f ? 1 : 0);  // 4-6, visitors included
     bool came = false;
     if (residentsInView() < RES_ON_MAX)  // residents coming home go first
       for (int sp = 0; sp < SPECIES_N && !came; sp++)
         if (dueBack(sp) && used() < targetSlots_) came = spawnResident(sp, false, now, crowd);
     if (!came && used() < targetSlots_) spawnVisitor(false, now, crowd, visitorsPresent);
-    nextSpawnAt_ = now + (uint32_t)frand(8000, 16000);
+    nextSpawnAt_ = now + (uint32_t)(frand(8000, 16000) * (1 + 2 * night_));  // fewer passers-by at night
   }
 }
 
@@ -335,6 +366,7 @@ void FishTank::updateRoster(uint32_t now, bool foodSinking, int visitorsPresent,
 void FishTank::startLooking(Fish &f, uint32_t now) {
   f.look = 0;
   if (speciesOf(f).hab == H_AMBUSH) return;  // the anglerfish stays put in its lurk
+  if (asleep(f)) return;                     // asleep: doesn't notice you
   if (f.home >= 0) f.lookAt = now + (uint32_t)frand(300, 1000);  // residents know you
   else if (frand(0, 1) < 0.65f) f.lookAt = now + (uint32_t)frand(1500, 4000);
   else return;  // a shy visitor
@@ -383,7 +415,7 @@ void FishTank::knock(float x, float y, uint32_t now) {
     f.chasing = false; f.reactAt = 0;
     // Then curiosity: residents soon, most visitors a bit later, some never (nor the lurking
     // anglerfish). curiousUntil is a cap; once back it looks for 2.5-4 s.
-    if (c.hab == H_AMBUSH) f.curiousAt = 0;
+    if (c.hab == H_AMBUSH || asleep(f)) f.curiousAt = 0;  // woken at night: darts off, then back to bed
     else if (f.home >= 0) f.curiousAt = f.scaredUntil + (uint32_t)frand(400, 1200);
     else if (frand(0, 1) < 0.75f) f.curiousAt = f.scaredUntil + (uint32_t)frand(1800, 3500);
     else f.curiousAt = 0;
@@ -499,6 +531,8 @@ void FishTank::update(const Tick &tk, FoodPool &food, const Crowd &crowd, uint32
         float ex = f.x - f.kx, ey = f.y - f.ky, ed = sqrtf(ex * ex + ey * ey) + 0.001f;
         f.tx = clampf(f.x + ex / ed * 90, 30, W - 30);
         f.ty = clampf(f.y + ey / ed * 50, SURFACE_Y + 20, FLOOR_Y - 20);
+        // Pinned against the floor or the surface (asleep at the bottom, say): dart off sideways.
+        if (fabsf(f.tx - f.x) < 45) f.tx = clampf(f.x + (ex >= 0 ? 60 : -60), 30, W - 30);
       }
       dx = f.tx - f.x; dy = f.ty - f.y;
       dist = sqrtf(dx * dx + dy * dy) + 0.001f;
@@ -533,7 +567,11 @@ void FishTank::update(const Tick &tk, FoodPool &food, const Crowd &crowd, uint32
       float base = (f.full ? 0.32f : 0.55f) * c.speed, acc = 0.05f;
       bool arrived = fabsf(f.tx - f.x) + fabsf(f.ty - f.y) < 12;
       bool mayRetarget = true;
-      switch (c.hab) {
+      if (asleep(f)) {  // swim down to its bed, then doze there
+        bool far = fabsf(f.tx - f.x) + fabsf(f.ty - f.y) > 25;
+        base = (far ? 0.45f : 0.1f) * c.speed; acc = far ? 0.04f : 0.02f;
+      }
+      else switch (c.hab) {
         case H_GRACEFUL: base *= 0.7f; acc = 0.03f; break;
         case H_DART:
           // dash, pause, dash
@@ -549,7 +587,7 @@ void FishTank::update(const Tick &tk, FoodPool &food, const Crowd &crowd, uint32
           break;
         case H_HOST: base = 0.6f * c.speed; acc = 0.08f; break;
         case H_PUFFER: base *= 1 - 0.6f * f.puff; acc = 0.03f; break;
-        case H_AMBUSH: base = 0.2f; acc = 0.03f; break;
+        case H_AMBUSH: base = night_ > 0.6f ? 0.35f : 0.2f; acc = 0.03f; break;  // hunts at night
         case H_SCHOOL: base = 1.0f * c.speed; acc = 0.08f; break;
         case H_LAP: base = 0.75f * c.speed; break;
         default: break;

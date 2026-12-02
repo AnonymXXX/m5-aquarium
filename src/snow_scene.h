@@ -15,7 +15,7 @@
 class SnowScene {
  public:
   void init();
-  void update(const Tick &tk, bool near);
+  void update(const Tick &tk, bool near, float night = 0);  // night: the lamp burns brighter
   void draw(M5Canvas &cv, float t) const;
   void tapFar();
   void tapSide(int dir);  // -1 tapped on the left: the gust blows to the right, +1 the other way

@@ -87,6 +87,12 @@ class FishTank {
   void setViewer(bool near, uint32_t now);
   // A tap on the screen: fish nearby dart away, then come back to see what it was.
   void knock(float x, float y, uint32_t now);
+  // 0 day .. 1 night. Past 0.6 the fish fall asleep: low down by their homes, barely moving
+  // (the anglerfish is the exception: it hunts at night). Residents don't go out at night and
+  // fewer visitors come by. Asleep they don't come to the glass; a knock startles them, then
+  // they go back to bed. Food still wakes them.
+  void setNight(float night, uint32_t now);
+  bool asleep(const Fish &f) const;
 
   int slotsUsed() const;  // fish that are not leaving (each takes one tank slot)
   int targetSlots() const { return targetSlots_; }
@@ -112,5 +118,6 @@ class FishTank {
   uint32_t lastFoodAt_ = 0;  // last frame with food sinking
   uint32_t goneAt_[SPECIES_N] = {};  // when each species last swam out
   bool viewer_ = false;
+  float night_ = 0;
   float knockX_ = 0, knockY_ = 0, knockRing_ = 0;  // ring on the glass, 1 -> 0
 };

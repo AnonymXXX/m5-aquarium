@@ -54,7 +54,8 @@ def parse(path):
             knocks.append((int(p[1]), float(p[2]), float(p[3])))
         elif p[0] == 'T' and p[2] == 'R' and len(p) >= 10:
             reef.append(dict(ms=int(p[1]), epoch=int(p[3]), age=float(p[4]), res=int(p[5]), target=int(p[6]),
-                             used=int(p[7]), vis=int(p[8]), food=int(p[9])))
+                             used=int(p[7]), vis=int(p[8]), food=int(p[9]),
+                             night=float(p[10]) if len(p) > 10 else 0.0))
         elif p[0] == 'T' and p[2] == 'F' and len(p) >= 21:
             uid, sp = int(p[3]), p[4]
             f = fish.setdefault(uid, Fish(uid, sp))
@@ -131,6 +132,11 @@ def main(path):
     def attending(a, b):
         return any(a < e and b > s for s, e in attend)
 
+    night_ms = [r['ms'] for r in reef if r['night'] > 0.5]
+
+    def at_night(a, b):  # asleep: lying still is the point
+        return any(a <= m <= b for m in night_ms)
+
     print(f'# Trace {span / 60:.1f} min, reef clock {reef[0]["age"]:.2f}d -> {reef[-1]["age"]:.2f}d, '
           f'{len(fish)} fish individuals\n')
 
@@ -166,7 +172,7 @@ def main(path):
         # stuck: barely moving for 8 s+, not chasing (anglerfish lurk on purpose: 25 s)
         lim = 25 if f.sp == 'angler' else 8
         for a, b in runs(in_tank, lambda s: math.hypot(s[6], s[7]) < 0.05 and not s[9], lim):
-            if attending(a, b):
+            if attending(a, b) or at_night(a, b):
                 continue
             issue(a, f'#{uid} {f.sp} barely moves for {(b - a) / 1000:.0f}s at x={[s for s in sm if s[0] == a][0][4]:.0f}')
         # pinned to a side wall
@@ -282,6 +288,34 @@ def main(path):
             issue(a, f'{kind} leaves the far band (y {min(ys):.0f}-{max(ys):.0f})')
     print(f'\n## Far layer\n\n- {len(passes)} passes: ' + ', '.join(f'{k[4:]} {(b - a) / 1000:.0f}s' for a, b, k in passes[:20]))
 
+    # ---- night: fish asleep low down (not the anglerfish, which hunts at night) ----
+    deep = {r['ms'] for r in reef if r['night'] > 0.9}
+    fed = [r['ms'] for r in reef if r['food'] > 0]  # a meal wakes them; give them time to settle again
+    if deep:
+        print('\n## Night\n')
+        rows = []
+        for f in fish.values():
+            if f.sp == 'angler':
+                continue
+            # settled in for the night: at least 20 s after the night began, not eating
+            inside = [s[0] for s in f.samples if s[3] == 1]
+            start = max(min(deep), inside[0] if inside else 0)  # night began, or it swam in later
+            sm = [s for s in f.samples if s[0] in deep and s[0] > start + 20000 and s[3] == 1 and not s[9]
+                  and not any(0 <= s[0] - m < 25000 for m in fed) and not any(0 <= s[0] - m < 15000 for m, _, _ in knocks)]
+            if len(sm) < 20:
+                continue
+            low = sum(s[5] > FLOOR_Y - 45 for s in sm) / len(sm)
+            speed = sum(math.hypot(s[6], s[7]) for s in sm) / len(sm)
+            rows.append(f'{f.sp} low {low:.0%} speed {speed:.2f}')
+            if low < 0.7:
+                issue(sm[0][0], f'#{f.uid} {f.sp} stays up in the water at night (low only {low:.0%})')
+            if speed > 0.25:
+                issue(sm[0][0], f'#{f.uid} {f.sp} keeps swimming about at night (avg speed {speed:.2f})')
+        trips = [e for e in events if e[3] == 'trip' and e[0] in deep]
+        for ms, uid, sp, _, _ in trips:
+            issue(ms, f'#{uid} {sp} goes exploring in the middle of the night')
+        print('- ' + ('; '.join(rows) if rows else 'no fish long enough in view'))
+
     # ---- someone at the glass ----
     def sample_at(f, ms):
         best = None
@@ -304,7 +338,8 @@ def main(path):
             if not s0 or s0[3] != 1:
                 continue
             look = [e for e in f.events if e[1] == 'look' and a <= e[0] <= b]
-            if s0[1] == 'R' and f.sp != 'angler' and not look:
+            asleep_then = min(reef, key=lambda r: abs(r['ms'] - a))['night'] > 0.6
+            if s0[1] == 'R' and f.sp != 'angler' and not look and not asleep_then:
                 issue(a, f'#{f.uid} {f.sp} resident in view ignores the viewer')
             if not look:
                 continue

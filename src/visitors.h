@@ -41,6 +41,7 @@ class Visitors {
   void update(const Tick &tk, FoodPool &food, int fishSlots, int targetSlots);
   void addBodies(Crowd &crowd) const;
   void draw(M5Canvas &cv, float t) const;
+  void drawJelly(M5Canvas &cv, float t) const;  // again over the night dimming: it glows
 
   int present() const;  // entering or inside
   void trace(uint32_t now) const;  // one T X line per visitor in the tank (see trace.h)

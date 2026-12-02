@@ -5,10 +5,12 @@
 //   tools/sim/run.sh <seed> <seconds> [plan file]
 //
 // Plan file: one "<second>:<command>" per line, the device's serial commands:
-// reef, age <days>, speed <x>, feed <n>, time <epoch> <tz>, trace 0|1, near 0|1, knock <x> <y>.
+// reef, age <days>, speed <x>, feed <n>, time <epoch> <tz>, trace 0|1, near 0|1, knock <x> <y>,
+// hour <h>|auto.
 #include <random>
 #include "crowd.h"
 #include "far.h"
+#include "night.h"
 #include "fish.h"
 #include "food.h"
 #include "reef.h"
@@ -29,6 +31,7 @@ FoodPool food;
 FishTank fish;
 Visitors visitors;
 FarLayer far;
+NightLayer night;
 Crowd crowd;
 Ripples ripples;
 Scenery scenery;
@@ -47,6 +50,7 @@ void command(const char *line) {
   else if (!strncmp(line, "speed ", 6)) reef.setSpeed(atof(line + 6));
   else if (!strncmp(line, "trace ", 6)) trace::on = atoi(line + 6) != 0;
   else if (!strncmp(line, "time ", 5)) { char *e; uint32_t ep = strtoul(line + 5, &e, 10); reef.setTime(ep, atoi(e)); }
+  else if (!strncmp(line, "hour ", 5)) night.forceHour(!strcmp(line + 5, "auto") ? -1 : atof(line + 5));
   else if (!strncmp(line, "near ", 5)) viewer = atoi(line + 5) == 1;
   else if (!strncmp(line, "knock ", 6)) { char *e; float x = strtof(line + 6, &e); fish.knock(x, strtof(e, nullptr), sim::nowMs); }
   else if (!strncmp(line, "feed ", 5))
@@ -77,6 +81,7 @@ int main(int argc, char **argv) {
   reef.begin();
   visitors.init(sim::nowMs, reef);
   far.init(sim::nowMs);
+  night.init();
   fish.init(sim::nowMs, crowd, visitors.present(), reef);
   scenery.init();
   size_t next = 0;
@@ -93,6 +98,8 @@ int main(int argc, char **argv) {
     // Same order as simulate() in src/main.cpp, without the jar, BLE and IMU.
     reef.update(tk.now);
     fish.setViewer(viewer, tk.now);
+    night.update(tk, reef);
+    fish.setNight(night.level(), tk.now);
     food.update(tk, 0, ripples);
     fish.updateRoster(tk.now, food.anySinking(), visitors.present(), crowd);
     rebuildCrowd();
@@ -104,8 +111,8 @@ int main(int argc, char **argv) {
     scenery.update(tk.k, tk.t);
     if (trace::on && sim::nowMs - lastTrace >= 1000) {
       lastTrace = sim::nowMs;
-      printf("T %lu R %lu %.3f %d %d %d %d %d\n", (unsigned long)sim::nowMs, (unsigned long)reef.now(), reef.ageDays(),
-             fish.residentsInView(), fish.targetSlots(), fish.slotsUsed(), visitors.present(), food.count());
+      printf("T %lu R %lu %.3f %d %d %d %d %d %.2f\n", (unsigned long)sim::nowMs, (unsigned long)reef.now(), reef.ageDays(),
+             fish.residentsInView(), fish.targetSlots(), fish.slotsUsed(), visitors.present(), food.count(), night.level());
       fish.trace(sim::nowMs);
       visitors.trace(sim::nowMs);
       far.trace(sim::nowMs);
