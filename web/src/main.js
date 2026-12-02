@@ -72,13 +72,21 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 // ---------- Frame loop: fixed 60 Hz physics, render at display rate ----------
 let last = 0, backlog = 0, frame = 0
+let paused = false
 function loop(t) {
+  requestAnimationFrame(loop)
+  // The archive page covers everything: stop drawing the jar so the phone's GPU is free to
+  // scroll the page (otherwise the page stutters and shows black tiles).
+  if (archive.open !== paused) {
+    paused = archive.open
+    canvas.style.visibility = paused ? 'hidden' : ''
+  }
+  if (paused) { last = t; return }
   const dt = Math.min(t - (last || t), 100)
   backlog = Math.min(backlog + dt, 100)
   last = t
   while (backlog >= STEP_MS) {
-    const value = tilt.update()
-    if (!archive.open) sim.step(value, t) // reading the archive: the jar holds still, no food spills
+    sim.step(tilt.update(), t)
     backlog -= STEP_MS
   }
   if (tilt.sensorAlive()) diagnostics.hide()
@@ -91,7 +99,6 @@ function loop(t) {
   backdrop.update(sec, dt / 1000)
   if ((frame++ & 1) === 0) label.draw(link, !!press, t) // label animations at ~30 fps
   stage.render()
-  requestAnimationFrame(loop)
 }
 requestAnimationFrame(loop)
 

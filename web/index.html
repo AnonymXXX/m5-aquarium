@@ -35,7 +35,7 @@
   @keyframes arc-breathe { 0%, 100% { box-shadow: 0 0 12px rgba(95,243,255,.25), 0 0 24px rgba(255,43,214,.1); }
     50% { box-shadow: 0 0 18px rgba(95,243,255,.4), 0 0 32px rgba(255,43,214,.2); } }
   @media (prefers-reduced-motion: reduce) { .arc-open, .arc-tail, .arc-icon .arc-bub { animation: none; } }
-  .arc { position: fixed; inset: 0; z-index: 3; overflow-y: auto; -webkit-overflow-scrolling: touch; background: #000;
+  .arc { position: fixed; inset: 0; z-index: 3; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; background: #000;
     padding: calc(12px + env(safe-area-inset-top)) max(16px, calc(50vw - 300px)) calc(28px + env(safe-area-inset-bottom)); box-sizing: border-box;
     font-size: 14px; line-height: 1.55; color: #cfe9f0; }
   .arc[hidden], .arc-open[hidden] { display: none; }

@@ -28,7 +28,11 @@ export function createArchive(root, link) {
   root.append(button, panel)
 
   let open = false, timer = 0, data = loadCache(), reading = false
+  let shown = ''      // text of what is on the page now: rebuild only when it would change
+  let touchedAt = -1e9 // last scroll / touch: never rebuild under a moving finger or a fling
   const names = loadNames()
+  for (const ev of ['scroll', 'touchstart', 'touchmove', 'wheel'])
+    panel.addEventListener(ev, () => { touchedAt = performance.now() }, { passive: true })
 
   button.addEventListener('click', () => show())
   panel.addEventListener('click', (e) => {
@@ -41,7 +45,7 @@ export function createArchive(root, link) {
     open = true
     panel.hidden = false
     button.hidden = true
-    render()
+    render(true)
     refresh()
     timer = setInterval(refresh, BLE.archiveMs)
   }
@@ -64,11 +68,18 @@ export function createArchive(root, link) {
     if (open) render()
   }
 
-  function render() {
-    // Keep a name being typed: don't rebuild under the user's fingers.
+  // Rebuilding the page while it scrolls stops the fling and reloads the pictures, so the page
+  // is only rebuilt when its text changed, and not while it is being scrolled (the next refresh
+  // catches up) or a name is being typed.
+  function render(force = false) {
     if (panel.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return
+    if (!force && performance.now() - touchedAt < 1500) return
+    const nodes = view(data, link, names)
+    const text = nodes.map((n) => n.textContent).join('\n') + JSON.stringify(names)
+    if (!force && text === shown) return
+    shown = text
     const scroll = panel.scrollTop
-    panel.replaceChildren(...view(data, link, names))
+    panel.replaceChildren(...nodes)
     panel.scrollTop = scroll
   }
 
