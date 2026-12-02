@@ -5,8 +5,8 @@
 
 // Values the stats line reports, gathered by main.cpp from the modules.
 struct StatsSnapshot {
-  float accX, accY, accZ, tiltDeg, jarAngle;
-  int jarStock, food, fullFish, aliveFish;
+  float accX, accY, accZ, tiltDeg;
+  int food, fullFish, aliveFish;
   int jellyState, horseState, crabState;
   bool far;  // a big animal passing in the distance
   int psRaw, psBase;  // proximity reading and its baseline

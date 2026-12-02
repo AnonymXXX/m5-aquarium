@@ -1,6 +1,5 @@
 #include "tap.h"
 #include <M5Unified.h>
-#include "config.h"
 
 namespace {
 constexpr uint32_t FREQ = 400000;
@@ -8,13 +7,10 @@ constexpr uint8_t CHIP_ID = 0x00, FIFO_LENGTH_0 = 0x24, FIFO_DATA = 0x26, ACC_CO
                   FIFO_CONFIG_1 = 0x49, CMD = 0x7E;
 constexpr float RES = 8.0f / 32768.0f;   // M5Unified sets the +-8 g range
 constexpr float HZ = 400;
-constexpr float BUMP_ON = 0.06f;         // g away from gravity: something touched the case
-constexpr float TAP_MIN = 0.15f;         // a tap peaks at least this high (handling the case: < 0.1 g)
+constexpr float BUMP_ON = 0.05f;         // g away from gravity: something touched the case (at rest: < 0.01)
+constexpr float TAP_MIN = 0.08f;         // a tap peaks at least this high (light taps: 0.10 g)
 constexpr int TAP_MAX_MS = 150;          // and is over quickly
-constexpr int SHAKE_MS = 250;            // a bump this long is shaking
-constexpr float SHAKE_MIN = 0.4f;
-constexpr uint32_t SHAKE_GAP_MS = 700;   // at most a handful every 0.7 s
-constexpr uint32_t TAP_GAP_MS = 500;     // one knock, not its rebound
+constexpr uint32_t TAP_GAP_MS = 400;     // one tap, not its rebound (people tap every 0.6-0.9 s)
 }  // namespace
 
 void TapSensor::begin() {
@@ -29,36 +25,55 @@ void TapSensor::begin() {
   Serial.printf("[tap] bmi270 at 0x%02x, acc_conf 0x%02x -> 0xaa, fifo on\n", addr_, was);
 }
 
+void TapSensor::debug() const {
+  Serial.printf("[tap] last=%+.3f,%+.3f,%+.3f gravity=%+.3f,%+.3f,%+.3f inBump=%d samples=%lu\n", lx_, ly_, lz_, gx_, gy_, gz_,
+                inBump_, (unsigned long)samples_);
+}
+
 void TapSensor::sample(float x, float y, float z, uint32_t now) {
-  if (!primed_) { gx_ = x; gy_ = y; gz_ = z; primed_ = true; }
+  lx_ = x; ly_ = y; lz_ = z;
+  if (!primed_) { gx_ = px_ = x; gy_ = py_ = y; gz_ = pz_ = z; primed_ = true; }
+  float jx = x - px_, jy = y - py_;
+  px_ = x; py_ = y; pz_ = z;
   float dx = x - gx_, dy = y - gy_, dz = z - gz_;
   float dev = sqrtf(dx * dx + dy * dy + dz * dz);
   if (!inBump_) {
     gx_ += dx * 0.01f; gy_ += dy * 0.01f; gz_ += dz * 0.01f;  // ~250 ms to follow a new pose
-    if (dev > BUMP_ON) { inBump_ = true; bumpN_ = 0; quietN_ = 0; peak_ = 0; firstX_ = dx; shakeSent_ = false; }
+    if (dev <= BUMP_ON) return;
+    inBump_ = true; bumpN_ = 0; quietN_ = 0; peak_ = 0;
+    // The first sample, minus its part along gravity: which way the case was pushed.
+    float gl2 = gx_ * gx_ + gy_ * gy_ + gz_ * gz_ + 1e-6f, k = (dx * gx_ + dy * gy_ + dz * gz_) / gl2;
+    fx_ = dx - k * gx_; fy_ = dy - k * gy_;
+    jx_ = jx; jy_ = jy;
   }
-  if (!inBump_) return;
+  if (bumpN_ < 4) { trail_[bumpN_][0] = dx; trail_[bumpN_][1] = dy; }
   bumpN_++;
   peak_ = fmaxf(peak_, dev);
-  if (!shakeSent_ && bumpN_ >= SHAKE_MS * HZ / 1000 && peak_ >= SHAKE_MIN && now - lastShakeAt_ > SHAKE_GAP_MS) {
-    shook_ = shakeSent_ = true; lastShakeAt_ = now;
-    if (log_) Serial.printf("[tap] SHAKE peak=%.2fg\n", peak_);
-  }
   quietN_ = dev < BUMP_ON * 0.5f ? quietN_ + 1 : 0;
   if (quietN_ < 8 && bumpN_ < (int)HZ) return;  // over once quiet for 20 ms (or 1 s, give up)
   inBump_ = false;
+  // A bump that lasts a full second is the case being moved or set down at a new angle:
+  // take the current reading as gravity from here on (otherwise every sample looks like a bump).
+  if (bumpN_ >= (int)HZ) { gx_ = x; gy_ = y; gz_ = z; }
   int dur = (int)((bumpN_ - quietN_) * 1000 / HZ);
   bool tap = peak_ >= TAP_MIN && dur <= TAP_MAX_MS && now - lastTapAt_ > TAP_GAP_MS;
-  if (tap) {
-    tapped_ = true; lastTapAt_ = now;
-    lastPeak_ = peak_; lastDur_ = dur;
-    lastSide_ = firstX_ * TILT_SIGN > 0 ? 1 : -1;
+  if (tap) { tapped_ = true; lastTapAt_ = now; tx_ = jx_; ty_ = jy_; }
+  if (log_) {
+    static const char *names[] = {"far", "near", "left", "right"};
+    Serial.printf("[tap] bump peak=%.2fg dur=%dms jump=%+.3f,%+.3f first=%+.3f,%+.3f trail", peak_, dur, jx_, jy_, fx_, fy_);
+    for (int i = 0; i < 4 && i < bumpN_; i++) Serial.printf(" %+.2f,%+.2f", trail_[i][0], trail_[i][1]);
+    Serial.printf(" %s\n", tap ? names[lastEdge(true)] : "-");
   }
-  if (log_) Serial.printf("[tap] bump peak=%.2fg dur=%dms x0=%+.2f %s\n", peak_, dur, firstX_, tap ? "TAP" : "-");
+}
+
+TapSensor::Edge TapSensor::lastEdge(bool flipped) const {
+  float x = flipped ? tx_ : -tx_, y = flipped ? ty_ : -ty_;
+  if (fabsf(y) > fabsf(x)) return y > 0 ? FAR : NEAR;
+  return x < 0 ? LEFT : RIGHT;
 }
 
 bool TapSensor::update(uint32_t now) {
-  tapped_ = shook_ = false;
+  tapped_ = false;
   if (!ok_) return false;
   uint8_t lb[2];
   if (!M5.In_I2C.readRegister(addr_, FIFO_LENGTH_0, lb, 2, FREQ)) return false;

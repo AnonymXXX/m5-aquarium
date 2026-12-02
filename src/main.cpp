@@ -1,13 +1,13 @@
 // Neon line-art aquarium for M5Stack CoreS3.
 // - Bright lines on black, meant to be viewed through a beam-splitter prism.
-// - Tilt the device: the food jar at the top tilts with it and pours past 65 degrees.
-// - Shake: a handful of food.
-// - Tap the screen, or the prism / case (tap.h): knocking on the glass. Fish nearby dart off,
-//   then come back to look.
+// - Food comes from the phone (BLE), or from a tap on the far edge of the case / prism (tap.h):
+//   a pinch drops in at the surface.
+// - A tap on the left, right or near edge: knocking on the glass. Fish nearby dart off, then come
+//   back to look.
+// - Touching the screen does nothing (it is under the prism), except the hold below.
 // - Come close to the screen (LTR-553 proximity): the fish come to the glass to see you.
 // - Hold the screen 1.2 s: rotate the picture 180 degrees (for mounting the prism), remembered.
-// - When the phone connects over BLE the on-screen jar hides and food comes from the phone;
-//   the phone also sets the clock.
+// - The phone (web/) pours food over BLE and sets the clock when it connects.
 // - The reef (reef.h) remembers its homes and resident fish across reboots.
 // - Serial (for testing): "reef" prints the reef, "age <days>" pretends the reef is that old,
 //   "feed <n>" drops n pieces of food in the middle, "time <epoch> <tz minutes>" sets the clock like
@@ -25,7 +25,6 @@
 #include "far.h"
 #include "fish.h"
 #include "food.h"
-#include "food_jar.h"
 #include "neon.h"
 #include "proximity.h"
 #include "reef.h"
@@ -47,7 +46,6 @@ struct Aquarium {
   TapSensor tap;   // knocks on the prism / case
   DevicePose pose;
   BleLink ble;
-  FoodJar jar;
   FoodPool food;
   FishTank fish;
   Visitors visitors;
@@ -68,17 +66,20 @@ void rebuildCrowd() {
 }
 
 void handleInput(const Tick &tk) {
-  bool jolt = aq.pose.update(tk.now);
-  bool tapped = aq.tap.update(tk.now);
-  // Shaking pours a handful. With the 400 Hz tap sensor a firm knock no longer counts as a shake.
-  if (aq.tap.ok() ? aq.tap.shook() : jolt) aq.jar.onShake(tk, aq.ble.connected(), aq.food);
-  // A tap on the prism or the case knocks on the glass, on the side it came from.
-  if (tapped) {
-    int side = aq.tap.lastSide() * (aq.pose.flipped() ? -1 : 1);
-    aq.fish.knock(W / 2 - side * 60, H / 2, tk.now);
+  aq.pose.update(tk.now);  // tilt still sloshes sinking food; a jolt scares the puffer
+  if (aq.tap.update(tk.now)) {
+    TapSensor::Edge e = aq.tap.lastEdge(aq.pose.flipped());
+    if (e == TapSensor::FAR) {
+      // Tapped on the far edge: a pinch of food drops in somewhere along the middle.
+      float x = frand(90, W - 90);
+      for (int i = 0; i < 4; i++)
+        aq.food.spawn(x + frand(-8, 8), SURFACE_Y - 12 - frand(0, 6), frand(-0.3f, 0.3f), frand(0, 0.5f), tk.t);
+    } else {
+      // Any other edge knocks on the glass there; the near edge knocks the middle.
+      aq.fish.knock(e == TapSensor::LEFT ? W / 2 - 60 : e == TapSensor::RIGHT ? W / 2 + 60 : W / 2, H / 2, tk.now);
+    }
   }
   auto td = M5.Touch.getDetail();
-  if (td.wasPressed()) aq.fish.knock(td.x, td.y, tk.now);  // a hold to flip starts with a knock too
   if (td.wasHold()) aq.pose.toggleFlip();
 }
 
@@ -93,8 +94,9 @@ void handleSerial(float t) {
     if (!strcmp(line, "reef")) aq.reef.print();
     else if (!strncmp(line, "near ", 5)) aq.prox.force(!strcmp(line + 5, "auto") ? -1 : atoi(line + 5));
     else if (!strncmp(line, "knock ", 6)) { char *e; float x = strtof(line + 6, &e); aq.fish.knock(x, strtof(e, nullptr), millis()); }
+    else if (!strcmp(line, "tapdbg")) aq.tap.debug();
     else if (!strncmp(line, "taplog ", 7)) aq.tap.setLog(atoi(line + 7) != 0);
-    else if (!strcmp(line, "ps")) Serial.printf("[prox] raw=%d base=%d near=%d tapSamples=%lu\n", aq.prox.raw(), aq.prox.baseline(), aq.prox.near(), (unsigned long)aq.tap.samples());
+    else if (!strcmp(line, "ps")) Serial.printf("[prox] raw=%d base=%d near=%d tapSamples=%lu flipped=%d\n", aq.prox.raw(), aq.prox.baseline(), aq.prox.near(), (unsigned long)aq.tap.samples(), aq.pose.flipped());
     else if (!strncmp(line, "age ", 4)) { aq.reef.setAgeDays(atof(line + 4)); aq.reef.print(); }
     else if (!strncmp(line, "time ", 5)) { char *e; uint32_t ep = strtoul(line + 5, &e, 10); aq.reef.setTime(ep, atoi(e)); }
     else if (!strncmp(line, "trace ", 6)) trace::on = atoi(line + 6) != 0;
@@ -112,7 +114,6 @@ void simulate(const Tick &tk) {
   if (aq.ble.takeTime(epoch, tz)) aq.reef.setTime(epoch, tz);
   aq.reef.update(tk.now);
   aq.ble.update(tk, aq.food);
-  aq.jar.update(tk, aq.pose.tiltDeg(), aq.ble.connected(), aq.food);
   aq.food.update(tk, aq.pose.tiltDeg(), aq.ripples);
 
   // The roster still sees last frame's crowd; fish then steer around a fresh one.
@@ -137,11 +138,9 @@ void render(float t) {
   aq.food.draw(canvas);
   aq.fish.draw(canvas, t);
   if (aq.ble.connected()) {
-    // small dot in the corner: the phone is the food jar now
+    // small dot in the corner: the phone food jar is connected
     canvas.drawCircle(310, 9, 4, pal::Cyan.g);
     canvas.fillCircle(310, 9, 2, pal::Cyan.c);
-  } else {
-    aq.jar.draw(canvas);
   }
   canvas.pushSprite(0, 0);
 }
@@ -162,7 +161,7 @@ void logStats(uint32_t now) {
   if (!aq.stats.due(now)) return;
   StatsSnapshot s;
   s.accX = aq.pose.accX(); s.accY = aq.pose.accY(); s.accZ = aq.pose.accZ();
-  s.tiltDeg = aq.pose.tiltDeg(); s.jarAngle = aq.jar.angle(); s.jarStock = aq.jar.stock();
+  s.tiltDeg = aq.pose.tiltDeg();
   s.food = aq.food.count();
   s.fullFish = aq.fish.fullCount(); s.aliveFish = aq.fish.alive();
   s.jellyState = aq.visitors.state(Visitors::JELLY);
