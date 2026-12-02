@@ -28,7 +28,7 @@ class SnowScene {
   struct Flake { float x, y, z, size, ph; bool on; };  // world metres, z up; size 0..1
   struct Settled { float x, y, life; };                // on the base, in turntable coordinates
   static constexpr int PT_MAX = 420, SEG_MAX = 420, PANEL_MAX = 4, LEAF_N = 16;
-  static constexpr int FLAKE_N = 260, SETTLED_N = 320;
+  static constexpr int FLAKE_N = 260, SETTLED_N = 140;
   static constexpr float TURN_S = 60;                  // seconds per full turn
 
   int point(float x, float y, float z);

@@ -2,16 +2,19 @@
 #include "neon.h"
 
 namespace {
-// Camera: 4.6 m in front of the turntable and 2.45 m up, looking at (0, 0.05, 0.42), lens 50 mm
-// on a 36 mm sensor. World -> camera rows; the camera looks down its -z.
+// Camera: 18 degrees down from the front, 5.2 m away, looking at (0, 0.05, 0.45). World -> camera
+// rows; the camera looks down its -z. Zoomed so the diorama fills the screen for the whole turn
+// (lantern top to the near corner of the base: 4..236 px), shifted up by OFFSET_Y to centre it.
 constexpr float CAM[3][4] = {{1, 0, 0, 0},
-                             {0, 0.400095f, 0.916474f, -0.404924f},
-                             {0, -0.916474f, 0.400095f, -5.196012f}};
-constexpr float FOCAL_PX = 444.44f;  // 50 / 36 * 320
+                             {0, 0.303695f, 0.952769f, -0.443931f},
+                             {0, -0.952769f, 0.303695f, -5.192824f}};
+constexpr float ZOOM = 1.2f;
+constexpr float FOCAL_PX = 444.44f * ZOOM;  // lens 50 mm on a 36 mm sensor at 320 px, zoomed
+constexpr float OFFSET_Y = -18;
 
-constexpr float BASE_HALF = 1.0f, CORNER = 0.22f, BASE_H = 0.28f;  // m, base top at z = 0
+constexpr float BASE_HALF = 1.0f, CORNER = 0.22f, BASE_H = 0.16f;  // m, base top at z = 0
 constexpr float SNOW_TOP = 0.02f;
-constexpr float LAMP_X = -0.62f, LAMP_Y = 0.05f, LANTERN_Z = 1.30f;
+constexpr float LAMP_X = -0.62f, LAMP_Y = 0.05f, LANTERN_Z = 1.12f;
 constexpr float BENCH_X = 0.28f, BENCH_Y = 0.22f, BENCH_ROT = -0.14f, BENCH_S = 1.15f;
 
 // Line colours, and whether they get the dim glow line beside them.
@@ -19,7 +22,7 @@ constexpr float BENCH_X = 0.28f, BENCH_Y = 0.22f, BENCH_ROT = -0.14f, BENCH_S = 
 enum : uint8_t { C_SNOW, C_BASE, C_DRIFT, C_STONE, C_IRON, C_WOOD, C_FRAME, C_LANTERN, C_N };
 const Neon COL[C_N] = {neon(235, 245, 255), pal::Blue, neon(120, 145, 200), neon(110, 120, 150),
                        pal::Sky, neon(255, 150, 40), neon(225, 95, 30), pal::Yellow};
-const bool GLOW[C_N] = {true, false, false, false, false, true, true, true};
+const bool GLOW[C_N] = {true, false, false, false, true, true, true, true};  // iron: the thin lamp post
 // How much a line dims from the near to the far side of the diorama; the bench stays brighter.
 const float FADE[C_N] = {0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.25f, 0.25f, 0.5f};
 
@@ -127,7 +130,7 @@ void SnowScene::build() {
   octagon(0.11f, 0, C_IRON);
   octagon(0.09f, 0.14f, C_IRON);
   octagon(0.06f, 0.47f, C_IRON);
-  p[0] = {LAMP_X, LAMP_Y, 0.14f}; p[1] = {LAMP_X, LAMP_Y, 1.21f}; line(p, 2, C_IRON);
+  p[0] = {LAMP_X, LAMP_Y, 0.14f}; p[1] = {LAMP_X, LAMP_Y, LANTERN_Z - 0.09f}; line(p, 2, C_IRON);
   {
     float zb = LANTERN_Z - 0.085f, zt = LANTERN_Z + 0.085f, rb = 0.075f * 1.414f, rt = 0.105f * 1.414f;
     P3 bot[4], top[4];
@@ -209,7 +212,7 @@ bool SnowScene::project(float x, float y, float z, float &sx, float &sy, float &
   if (cz > -0.1f) return false;
   d = -cz;
   sx = W / 2 + FOCAL_PX * cx / d;
-  sy = H / 2 - FOCAL_PX * cy / d;
+  sy = H / 2 + OFFSET_Y - FOCAL_PX * cy / d;
   return true;
 }
 
@@ -246,7 +249,7 @@ void SnowScene::update(const Tick &tk, bool near) {
     }
     f.on = false;  // missed the base: gone below the edge of the diorama
   }
-  for (auto &s : settled_) if (s.life > 0) s.life -= 0.0015f * k;  // ~20 s to melt in
+  for (auto &s : settled_) if (s.life > 0) s.life -= 0.003f * k;  // ~10 s to melt in
 }
 
 void SnowScene::tapFar() {
@@ -279,7 +282,7 @@ void SnowScene::draw(M5Canvas &cv, float) const {
   float lwx = LAMP_X * ca - LAMP_Y * sa, lwy = LAMP_X * sa + LAMP_Y * ca;
   float hx, hy, hd;
   if (project(lwx, lwy, LANTERN_Z, hx, hy, hd)) {
-    float R = 40 * 4.6f / hd;
+    float R = 40 * ZOOM * 5.2f / hd;
     int r = (int)R, cx = (int)hx, cy = (int)hy;
     for (int y = max(0, cy - r); y < min(H, cy + r); y++) {
       for (int x = max(0, cx - r); x < min(W, cx + r); x++) {
@@ -325,7 +328,7 @@ void SnowScene::draw(M5Canvas &cv, float) const {
     if (s.life <= 0) continue;
     float sx, sy, d;
     if (project(s.x * ca - s.y * sa, s.x * sa + s.y * ca, SNOW_TOP, sx, sy, d))
-      cv.drawPixel((int)sx, (int)sy, dim565(pal::White.c, 0.3f + 0.5f * s.life));
+      cv.drawPixel((int)sx, (int)sy, dim565(pal::White.c, 0.15f + 0.35f * s.life));  // faint: a dusting, not a carpet
   }
 
   // Falling flakes: bigger when near the camera, warm and bright in the lamp light.
@@ -337,7 +340,7 @@ void SnowScene::draw(M5Canvas &cv, float) const {
     float lit = clampf(1 - (dx * dx + dy * dy + dz * dz) / 0.6f, 0, 1) * inten;
     float b = clampf(0.4f + 0.45f * f.size + 0.5f * lit, 0, 1);
     uint16_t c = rgb565((uint8_t)(255 * b), (uint8_t)((240 - 25 * lit) * b), (uint8_t)((255 - 110 * lit) * b));
-    if (f.size > 0.7f && d < 4.7f) cv.fillRect((int)sx, (int)sy, 2, 2, c);
+    if (f.size > 0.7f && d < 5.3f) cv.fillRect((int)sx, (int)sy, 2, 2, c);
     else cv.drawPixel((int)sx, (int)sy, c);
   }
 }
