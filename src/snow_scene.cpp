@@ -12,13 +12,16 @@ constexpr float FOCAL_PX = 444.44f;  // 50 / 36 * 320
 constexpr float BASE_HALF = 1.0f, CORNER = 0.22f, BASE_H = 0.28f;  // m, base top at z = 0
 constexpr float SNOW_TOP = 0.02f;
 constexpr float LAMP_X = -0.62f, LAMP_Y = 0.05f, LANTERN_Z = 1.30f;
-constexpr float BENCH_X = 0.28f, BENCH_Y = 0.22f, BENCH_ROT = -0.14f;
+constexpr float BENCH_X = 0.28f, BENCH_Y = 0.22f, BENCH_ROT = -0.14f, BENCH_S = 1.15f;
 
 // Line colours, and whether they get the dim glow line beside them.
-enum : uint8_t { C_SNOW, C_BASE, C_DRIFT, C_STONE, C_IRON, C_WOOD, C_LANTERN, C_N };
+// C_WOOD / C_FRAME: the bench, kept warm so it stands apart from the blue lamp post.
+enum : uint8_t { C_SNOW, C_BASE, C_DRIFT, C_STONE, C_IRON, C_WOOD, C_FRAME, C_LANTERN, C_N };
 const Neon COL[C_N] = {neon(235, 245, 255), pal::Blue, neon(120, 145, 200), neon(110, 120, 150),
-                       pal::Sky, pal::Orange, pal::Yellow};
-const bool GLOW[C_N] = {true, false, false, false, false, true, true};
+                       pal::Sky, neon(255, 150, 40), neon(225, 95, 30), pal::Yellow};
+const bool GLOW[C_N] = {true, false, false, false, false, true, true, true};
+// How much a line dims from the near to the far side of the diorama; the bench stays brighter.
+const float FADE[C_N] = {0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.25f, 0.25f, 0.5f};
 
 inline uint16_t swap16(uint16_t v) { return (uint16_t)((v << 8) | (v >> 8)); }
 
@@ -60,8 +63,17 @@ void SnowScene::line(const P3 *p, int n, uint8_t col, bool closed) {
   if (closed && n > 2 && segN_ < SEG_MAX) segs_[segN_++] = {(uint16_t)prev, (uint16_t)first, col};
 }
 
+void SnowScene::panel(const P3 *c, uint8_t col) {
+  if (quadN_ < PANEL_MAX) {
+    Quad &q = quads_[quadN_++];
+    for (int i = 0; i < 4; i++) q.p[i] = (uint16_t)point(c[i].x, c[i].y, c[i].z);
+    q.col = col;
+  }
+  line(c, 4, col, true);
+}
+
 void SnowScene::build() {
-  ptN_ = segN_ = 0;
+  ptN_ = segN_ = quadN_ = 0;
   P3 p[40];
   float q[40][3];
   auto fromQ = [&](int n) { for (int i = 0; i < n; i++) p[i] = {q[i][0], q[i][1], q[i][2]}; };
@@ -76,14 +88,21 @@ void SnowScene::build() {
     line(p, 2, C_BASE);
   }
 
-  // Wind-blown ridges in the snow.
+  // Wind-blown ridges in the snow, broken off under the bench.
+  float bc = cosf(BENCH_ROT), bs = sinf(BENCH_ROT);
+  auto underBench = [&](float x, float y) {
+    float dx = (x - BENCH_X) * bc + (y - BENCH_Y) * bs, dy = -(x - BENCH_X) * bs + (y - BENCH_Y) * bc;
+    return fabsf(dx) < 0.68f * BENCH_S && dy > -0.3f * BENCH_S && dy < 0.35f * BENCH_S;
+  };
   for (int j = 0; j < 4; j++) {
     float y0 = -0.7f + j * 0.45f;
-    for (int i = 0; i < 13; i++) {
-      float x = -0.72f + i * 0.12f;
-      p[i] = {x, y0 + 0.05f * sinf(x * 4.5f + j * 1.7f), 0.01f};
+    int m = 0;
+    for (int i = 0; i <= 13; i++) {
+      float x = -0.72f + i * 0.12f, y = y0 + 0.05f * sinf(x * 4.5f + j * 1.7f);
+      if (i < 13 && !underBench(x, y)) { p[m++] = {x, y, 0.01f}; continue; }
+      if (m > 1) line(p, m, C_DRIFT);
+      m = 0;
     }
-    line(p, 13, C_DRIFT);
   }
 
   // Cobblestones showing through where the snow melted: a path from the front to the lamp.
@@ -129,22 +148,33 @@ void SnowScene::build() {
     octagon(0.12f, zt + 0.04f, C_SNOW);
   }
 
-  // Bench: wooden seat and back slats, iron legs and armrests, a strip of snow on the seat.
-  float bc = cosf(BENCH_ROT), bs = sinf(BENCH_ROT);
-  auto B = [&](float dx, float dy, float z) { return P3{BENCH_X + dx * bc - dy * bs, BENCH_Y + dx * bs + dy * bc, z}; };
-  for (int i = 0; i < 4; i++) { p[0] = B(-0.52f, -0.13f + i * 0.075f, 0.30f); p[1] = B(0.52f, -0.13f + i * 0.075f, 0.30f); line(p, 2, C_WOOD); }
-  for (int i = 0; i < 3; i++) {
-    float z = 0.42f + i * 0.085f;
-    p[0] = B(-0.52f, 0.17f + i * 0.024f, z); p[1] = B(0.52f, 0.17f + i * 0.024f, z); line(p, 2, C_WOOD);
+  // Bench: seat and back as panels with slats, warm legs and armrests, snow on the seat.
+  auto B = [&](float dx, float dy, float z) {
+    dx *= BENCH_S; dy *= BENCH_S; z *= BENCH_S;
+    return P3{BENCH_X + dx * bc - dy * bs, BENCH_Y + dx * bs + dy * bc, z};
+  };
+  const float L = 0.54f;
+  P3 q4[4] = {B(-L, -0.17f, 0.30f), B(L, -0.17f, 0.30f), B(L, 0.11f, 0.30f), B(-L, 0.11f, 0.30f)};
+  panel(q4, C_WOOD);
+  for (int i = 1; i < 4; i++) {
+    float y = -0.17f + 0.07f * i;
+    p[0] = B(-L, y, 0.30f); p[1] = B(L, y, 0.30f); line(p, 2, C_WOOD);
   }
-  for (float sx : {-0.44f, 0.44f}) {
-    p[0] = B(sx, -0.14f, 0); p[1] = B(sx, -0.14f, 0.30f); line(p, 2, C_IRON);         // front leg
-    p[0] = B(sx, 0.12f, 0); p[1] = B(sx, 0.23f, 0.64f); line(p, 2, C_IRON);           // back leg
-    p[0] = B(sx, -0.2f, 0.46f); p[1] = B(sx, 0.13f, 0.46f); line(p, 2, C_IRON);       // armrest
-    p[0] = B(sx, -0.16f, 0.30f); p[1] = B(sx, -0.16f, 0.46f); line(p, 2, C_IRON);     // armrest post
+  P3 b4[4] = {B(-L, 0.15f, 0.40f), B(L, 0.15f, 0.40f), B(L, 0.22f, 0.66f), B(-L, 0.22f, 0.66f)};
+  panel(b4, C_WOOD);
+  for (int i = 1; i < 3; i++) {
+    float t = i / 3.0f;
+    p[0] = B(-L, 0.15f + 0.07f * t, 0.40f + 0.26f * t); p[1] = B(L, 0.15f + 0.07f * t, 0.40f + 0.26f * t);
+    line(p, 2, C_WOOD);
   }
-  p[0] = B(-0.46f, -0.12f, 0.32f); p[1] = B(0.44f, -0.12f, 0.32f); line(p, 2, C_SNOW);
-  p[0] = B(-0.42f, 0.235f, 0.62f); p[1] = B(0.4f, 0.235f, 0.62f); line(p, 2, C_SNOW);
+  for (float sx : {-0.46f, 0.46f}) {
+    p[0] = B(sx, -0.15f, 0); p[1] = B(sx, -0.15f, 0.30f); line(p, 2, C_FRAME);       // front leg
+    p[0] = B(sx, 0.11f, 0); p[1] = B(sx, 0.15f, 0.30f); p[2] = B(sx, 0.22f, 0.66f); line(p, 3, C_FRAME);  // back leg
+    p[0] = B(sx, -0.21f, 0.46f); p[1] = B(sx, 0.16f, 0.46f); line(p, 2, C_FRAME);    // armrest
+    p[0] = B(sx, -0.17f, 0.30f); p[1] = B(sx, -0.17f, 0.46f); line(p, 2, C_FRAME);   // armrest post
+  }
+  p[0] = B(-0.48f, -0.12f, 0.32f); p[1] = B(0.46f, -0.12f, 0.32f); line(p, 2, C_SNOW);
+  p[0] = B(-0.44f, 0.22f, 0.68f); p[1] = B(0.42f, 0.22f, 0.68f); line(p, 2, C_SNOW);
 
   // Fallen leaves: single bright pixels on the snow.
   for (auto &l : leaves_) {
@@ -263,12 +293,21 @@ void SnowScene::draw(M5Canvas &cv, float) const {
     }
   }
 
+  // Bench panels: a dim warm fill, like coloured glass, so the seat and back read as surfaces.
+  for (int i = 0; i < quadN_; i++) {
+    const Quad &q = quads_[i];
+    if (pd_[q.p[0]] < 0 || pd_[q.p[1]] < 0 || pd_[q.p[2]] < 0 || pd_[q.p[3]] < 0) continue;
+    uint16_t f = dim565(COL[q.col].c, 0.22f);
+    cv.fillTriangle(px_[q.p[0]], py_[q.p[0]], px_[q.p[1]], py_[q.p[1]], px_[q.p[2]], py_[q.p[2]], f);
+    cv.fillTriangle(px_[q.p[0]], py_[q.p[0]], px_[q.p[2]], py_[q.p[2]], px_[q.p[3]], py_[q.p[3]], f);
+  }
+
   // The diorama: lines further from the camera are dimmer (distance ~4.1 near .. ~6.2 far).
   for (int i = 0; i < segN_; i++) {
     const Seg &s = segs_[i];
     if (pd_[s.a] < 0 || pd_[s.b] < 0) continue;
     float d = (pd_[s.a] + pd_[s.b]) * 0.5f;
-    float k = 1 - 0.5f * clampf((d - 4.1f) / 2.1f, 0, 1);
+    float k = 1 - FADE[s.col] * clampf((d - 4.1f) / 2.1f, 0, 1);
     if (s.col == C_LANTERN) k *= clampf(inten, 0, 1);
     const Neon &c = COL[s.col];
     if (GLOW[s.col]) cv.drawLine(px_[s.a] + 1, py_[s.a], px_[s.b] + 1, py_[s.b], dim565(c.g, k));

@@ -1,6 +1,7 @@
 // Second scene: a snowy night diorama turning slowly on a turntable, on its own (not in the tank).
 // Neon line art like the aquarium, drawn live in 3D: a rounded square base with snow and a few
-// cobblestones, a street lamp with a glowing lantern and a park bench, all as polylines in the
+// cobblestones, a street lamp with a glowing lantern and a park bench (seat and back as dimly
+// filled panels so it reads as a bench from any side), all as polylines in the
 // turntable's frame, turned and projected every frame. Lines further away are dimmer, so the
 // shape reads as 3D. Live snow falls round it; flakes that land on the base stay there and
 // turn with it. A warm flickering halo follows the lantern.
@@ -23,15 +24,18 @@ class SnowScene {
  private:
   struct P3 { float x, y, z; };
   struct Seg { uint16_t a, b; uint8_t col; };
+  struct Quad { uint16_t p[4]; uint8_t col; };          // a dimly filled panel (bench seat, back)
   struct Flake { float x, y, z, size, ph; bool on; };  // world metres, z up; size 0..1
   struct Settled { float x, y, life; };                // on the base, in turntable coordinates
-  static constexpr int PT_MAX = 420, SEG_MAX = 420, LEAF_N = 16;
+  static constexpr int PT_MAX = 420, SEG_MAX = 420, PANEL_MAX = 4, LEAF_N = 16;
   static constexpr int FLAKE_N = 260, SETTLED_N = 320;
   static constexpr float TURN_S = 60;                  // seconds per full turn
 
   int point(float x, float y, float z);
   // Polyline through n points (closed: back to the first), all in colour col.
   void line(const P3 *p, int n, uint8_t col, bool closed = false);
+  // Panel with corners a..d (in order): filled dimly, outlined in col.
+  void panel(const P3 *c, uint8_t col);
   void build();
   void spawn(Flake &f, bool anywhere);
   // World point -> screen; false when behind the camera. d = distance along the view.
@@ -39,7 +43,8 @@ class SnowScene {
 
   P3 pts_[PT_MAX];
   Seg segs_[SEG_MAX];
-  int ptN_ = 0, segN_ = 0;
+  Quad quads_[PANEL_MAX];
+  int ptN_ = 0, segN_ = 0, quadN_ = 0;
   int16_t px_[PT_MAX], py_[PT_MAX];  // projected this frame
   float pd_[PT_MAX];                  // their distance from the camera
   P3 leaves_[LEAF_N];
