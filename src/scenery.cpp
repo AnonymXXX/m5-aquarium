@@ -1,5 +1,6 @@
 #include "scenery.h"
 #include "neon.h"
+#include "reef.h"
 
 void stalkPoint(int i, int seg, float t, float &px, float &py) {
   float x = STALKS[i].x, y = floorAt(x), ang = 0;
@@ -36,9 +37,10 @@ void Scenery::update(float k, float t) {
   }
 }
 
-static void drawSeaweed(M5Canvas &cv, const Stalk &s, float t) {
+static void drawSeaweed(M5Canvas &cv, const Stalk &s, float t, float g) {
   float x = s.x, y = floorAt(s.x), ang = 0;
-  for (int i = 0; i < s.segs; i++) {
+  int segs = g >= 1 ? s.segs : max(2, (int)(s.segs * g + 0.5f));
+  for (int i = 0; i < segs; i++) {
     ang += sinf(t * 1.4f + i * 0.5f + s.ph) * 0.09f;
     float nx = x + sinf(ang) * 9, ny = y - cosf(ang) * 9;
     cv.drawLine(x + 1, y, nx + 1, ny, pal::Green.g);
@@ -47,13 +49,24 @@ static void drawSeaweed(M5Canvas &cv, const Stalk &s, float t) {
   }
 }
 
-static void drawCoral(M5Canvas &cv) {
-  int cx = 72, cy = FLOOR_Y;
-  cv.drawLine(cx, cy, cx, cy - 14, pal::Pink.c);
-  cv.drawLine(cx, cy - 8, cx - 7, cy - 16, pal::Pink.c);
-  cv.drawLine(cx, cy - 10, cx + 6, cy - 19, pal::Pink.c);
-  cv.drawLine(cx - 7, cy - 16, cx - 9, cy - 22, pal::Pink.c);
-  cv.drawLine(cx + 6, cy - 19, cx + 9, cy - 24, pal::Pink.c);
+static void drawCoral(M5Canvas &cv, float cx, float g) {
+  float cy = FLOOR_Y;
+  auto ln = [&](float x0, float y0, float x1, float y1) { cv.drawLine(cx + x0 * g, cy + y0 * g, cx + x1 * g, cy + y1 * g, pal::Pink.c); };
+  ln(0, 0, 0, -14);
+  ln(0, -8, -7, -16);
+  ln(0, -10, 6, -19);
+  ln(-7, -16, -9, -22);
+  ln(6, -19, 9, -24);
+}
+
+// Rock arch: the cave the anglerfish and the puffer live in.
+static void drawCave(M5Canvas &cv, float cx, float g) {
+  float r = 18 * g, ri = 9 * g;
+  cv.drawArc(cx, FLOOR_Y, r + 1, r, 180, 360, pal::Sky.g);
+  cv.drawArc(cx, FLOOR_Y, r, r - 1, 180, 360, pal::Sky.c);
+  cv.drawArc(cx, FLOOR_Y, ri, ri - 1, 180, 360, pal::Sky.c);
+  cv.drawCircle(cx - r * 0.55f, FLOOR_Y - r * 0.8f, 3 * g, pal::Sky.c);   // loose stones on top
+  cv.drawCircle(cx + r * 0.35f, FLOOR_Y - r * 0.95f, 2 * g, pal::Sky.c);
 }
 
 static void drawAnemone(M5Canvas &cv, float t) {
@@ -70,18 +83,21 @@ static void drawAnemone(M5Canvas &cv, float t) {
   }
 }
 
-// Snail shell, starfish and clam on the sand.
-static void drawShells(M5Canvas &cv) {
-  cv.drawCircle(172, FLOOR_Y - 4, 4, pal::Orange.c); cv.drawCircle(173, FLOOR_Y - 5, 1, pal::Orange.c);
+// Snail shell and starfish: the goldfish's patch of sand.
+static void drawShells(M5Canvas &cv, float cx, float g) {
+  cv.drawCircle(cx - 14, FLOOR_Y - 4 * g, 4 * g, pal::Orange.c); cv.drawCircle(cx - 13, FLOOR_Y - 5 * g, 1, pal::Orange.c);
   for (int i = 0; i < 5; i++) {
     float a = i * 2 * PI / 5 - PI / 2;
-    cv.drawLine(200, FLOOR_Y - 5, 200 + cosf(a) * 6, FLOOR_Y - 5 + sinf(a) * 6, pal::Orange.c);
+    cv.drawLine(cx + 14, FLOOR_Y - 5 * g, cx + 14 + cosf(a) * 6 * g, FLOOR_Y - 5 * g + sinf(a) * 6 * g, pal::Orange.c);
   }
-  cv.drawArc(255, FLOOR_Y, 11, 10, 180, 360, pal::Pink.c);
-  cv.drawArc(255, FLOOR_Y, 12, 11, 180, 360, pal::Pink.g);
 }
 
-void Scenery::draw(M5Canvas &cv, float t) const {
+static void drawClam(M5Canvas &cv) {
+  cv.drawArc(268, FLOOR_Y, 11, 10, 180, 360, pal::Pink.c);
+  cv.drawArc(268, FLOOR_Y, 12, 11, 180, 360, pal::Pink.g);
+}
+
+void Scenery::draw(M5Canvas &cv, float t, const Reef &reef) const {
   for (int x = 0; x < W; x += 8) {
     cv.drawLine(x, surfaceAt(x, t) - 1, x + 8, surfaceAt(x + 8, t) - 1, pal::Blue.g);
     cv.drawLine(x, surfaceAt(x, t), x + 8, surfaceAt(x + 8, t), pal::Blue.c);
@@ -90,9 +106,21 @@ void Scenery::draw(M5Canvas &cv, float t) const {
     cv.drawLine(x, floorAt(x) + 1, x + 8, floorAt(x + 8) + 1, pal::Sand.g);
     cv.drawLine(x, floorAt(x), x + 8, floorAt(x + 8), pal::Sand.c);
   }
-  for (auto &s : STALKS) drawSeaweed(cv, s, t);
-  drawCoral(cv);
-  drawAnemone(cv, t);
-  drawShells(cv);
+  for (int i = 0; i < STALK_N; i++) {
+    float g = reef.homeGrowth(i == 2 ? HOME_WEED_RIGHT : 1);
+    if (g > 0) drawSeaweed(cv, STALKS[i], t, g);
+  }
+  for (int i = 0; i < HOME_N; i++) {
+    float g = reef.homeGrowth(i);
+    if (g <= 0) continue;
+    switch (HOMES[i].kind) {
+      case HK_ANEMONE: drawAnemone(cv, t); break;
+      case HK_CORAL: drawCoral(cv, HOMES[i].x, g); break;
+      case HK_SAND: drawShells(cv, HOMES[i].x, g); break;
+      case HK_CAVE: drawCave(cv, HOMES[i].x, g); break;
+      default: break;  // seaweed is drawn above
+    }
+  }
+  drawClam(cv);
   for (auto &b : bubbles_) cv.drawCircle(b.x + sinf(b.ph) * 2, b.y, b.r, pal::Bubble.c);
 }

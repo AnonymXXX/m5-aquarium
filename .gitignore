@@ -5,3 +5,4 @@
 # OS / editors
 .DS_Store
 *.swp
+tools/sim/.build/

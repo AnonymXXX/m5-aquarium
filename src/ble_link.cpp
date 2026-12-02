@@ -26,6 +26,14 @@ class BleCallbacks : public NimBLEServerCallbacks, public NimBLECharacteristicCa
       link_.angle_ = (int8_t)v[2];
       link_.msgs_++;
       portEXIT_CRITICAL(&link_.mux_);
+    } else if (v.size() >= 7 && (uint8_t)v[0] == 2) {
+      const uint8_t *b = (const uint8_t *)v.data();
+      uint32_t e = b[1] | (b[2] << 8) | (b[3] << 16) | ((uint32_t)b[4] << 24);
+      int16_t tz = (int16_t)(b[5] | (b[6] << 8));
+      portENTER_CRITICAL(&link_.mux_);
+      link_.timeEpoch_ = e;
+      link_.timeTz_ = tz;
+      portEXIT_CRITICAL(&link_.mux_);
     }
   }
 
@@ -46,6 +54,13 @@ void BleLink::begin() {
   adv->addServiceUUID(SVC_UUID);
   adv->setScanResponse(true);  // name goes in the scan response: 128-bit UUID + name don't fit one packet
   adv->start();
+}
+
+bool BleLink::takeTime(uint32_t &epoch, int &tzMin) {
+  portENTER_CRITICAL(&mux_);
+  epoch = timeEpoch_; tzMin = timeTz_; timeEpoch_ = 0;
+  portEXIT_CRITICAL(&mux_);
+  return epoch != 0;
 }
 
 void BleLink::update(const Tick &tk, FoodPool &food) {

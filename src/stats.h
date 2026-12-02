@@ -1,5 +1,5 @@
 // Periodic serial stats line, used to verify changes on the device:
-// [aquarium] fps=... food=... full=... ext=... phone=... ovl=... heap=... rst=...
+// [aquarium] fps=... food=... full=... ext=... phone=... res=... age=... ovl=... heap=... rst=...
 #pragma once
 #include <Arduino.h>
 
@@ -10,6 +10,9 @@ struct StatsSnapshot {
   int jellyState, horseState, crabState;
   bool phone;
   int bleMsgs, bleConnects, bleDisconnects;
+  int resInView, residents;
+  float ageDays;
+  bool clockReal;
 };
 
 class Stats {

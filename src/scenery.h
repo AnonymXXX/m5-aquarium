@@ -1,8 +1,10 @@
-// Static set dressing and ambient effects: water surface, sand, seaweed, coral,
-// anemone, shells, rising bubbles and surface ripples.
+// Set dressing and ambient effects: water surface, sand, the reef's homes (seaweed, coral,
+// anemone, shells, rock arch), a clam, rising bubbles and surface ripples.
 #pragma once
 #include <M5Unified.h>
 #include "config.h"
+
+class Reef;
 
 // Seaweed stalks: x, segment count, sway phase. The seahorse curls its tail around them.
 struct Stalk { float x; int segs; float ph; };
@@ -31,7 +33,8 @@ class Scenery {
  public:
   void init();
   void update(float k, float t);
-  void draw(M5Canvas &cv, float t) const;
+  // Homes that haven't grown yet are left out; new ones are drawn small and grow (see reef.h).
+  void draw(M5Canvas &cv, float t, const Reef &reef) const;
 
  private:
   struct Bubble { float x, y, r, ph; };

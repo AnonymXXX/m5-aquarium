@@ -1,5 +1,7 @@
 // Web Bluetooth link to the aquarium.
 // Protocol: write 3 bytes [0x01, pieces poured since last write, landing angle as int8 (+ = right)].
+// On connect it first writes the time, 7 bytes [0x02, UTC epoch seconds uint32 LE, UTC offset
+// in minutes int16 LE], so the tank's clock (homes growing, residents' trips) is right.
 // A write goes out every `flushMs` while food is queued, and once per `heartbeatMs` otherwise;
 // failed heartbeats detect a dropped link faster than the OS does.
 
@@ -69,7 +71,9 @@ export class AquariumLink {
     this.setStatus('busy', '连接中')
     const server = await this.device.gatt.connect()
     const service = await server.getPrimaryService(BLE.service)
-    this.characteristic = await service.getCharacteristic(BLE.characteristic)
+    const characteristic = await service.getCharacteristic(BLE.characteristic)
+    await characteristic.writeValueWithResponse(timePacket()) // before flush() can write
+    this.characteristic = characteristic
     this.writeFails = 0
     this.lastAckAt = performance.now()
     this.setStatus('on', '已连上鱼缸')
@@ -116,6 +120,15 @@ export class AquariumLink {
     }
     this.writing = false
   }
+}
+
+/** The phone's clock for the tank: [0x02, epoch seconds uint32 LE, UTC offset minutes int16 LE]. */
+export function timePacket(date = new Date()) {
+  const v = new DataView(new ArrayBuffer(7))
+  v.setUint8(0, 2)
+  v.setUint32(1, Math.floor(date.getTime() / 1000), true)
+  v.setInt16(5, -date.getTimezoneOffset(), true)
+  return new Uint8Array(v.buffer)
 }
 
 /**

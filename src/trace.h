@@ -1,0 +1,12 @@
+// Behaviour trace for testing (serial "trace 1" / "trace 0", off by default).
+// Machine-readable lines, parsed by tools/analyze_trace.py:
+//   T <ms> R <reef epoch> <age days> <residents in view> <target slots> <slots used> <visitors in> <food>
+//   T <ms> F <uid> <species> <R|V> <home> <state> <x> <y> <vx> <vy> <tx> <ty> <face> <sat> <appetite> <full> <chasing> <mode> <puff>
+//   T <ms> X <kind> <state> <x> <y>                     jellyfish / seahorse / crab
+//   E <ms> <uid> <species> <event> [detail]             enter start back settle trip leave gone chase eat full hungry
+#pragma once
+#include <Arduino.h>
+
+namespace trace {
+extern bool on;
+}

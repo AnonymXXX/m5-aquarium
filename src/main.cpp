@@ -3,7 +3,13 @@
 // - Tilt the device: the food jar at the top tilts with it and pours past 65 degrees.
 // - Shake: a handful of food. Tap: a pinch where you touched.
 // - Hold the screen 1.2 s: rotate the picture 180 degrees (for mounting the prism), remembered.
-// - When the phone connects over BLE the on-screen jar hides and food comes from the phone.
+// - When the phone connects over BLE the on-screen jar hides and food comes from the phone;
+//   the phone also sets the clock.
+// - The reef (reef.h) remembers its homes and resident fish across reboots.
+// - Serial (for testing): "reef" prints the reef, "age <days>" pretends the reef is that old,
+//   "feed <n>" drops n pieces of food in the middle, "time <epoch> <tz minutes>" sets the clock like
+//   the phone does, "reset" starts a new reef and reboots, "trace 1|0" turns the per-fish
+//   behaviour trace on / off (trace.h), "speed <x>" runs the reef clock x times faster.
 //
 // This file only wires the modules together; each one owns its own state.
 #include <M5Unified.h>
@@ -15,15 +21,20 @@
 #include "food.h"
 #include "food_jar.h"
 #include "neon.h"
+#include "reef.h"
 #include "scenery.h"
 #include "stats.h"
+#include "trace.h"
 #include "visitors.h"
+
+bool trace::on = false;
 
 namespace {
 
 M5Canvas canvas(&M5.Display);
 
 struct Aquarium {
+  Reef reef;
   DevicePose pose;
   BleLink ble;
   FoodJar jar;
@@ -55,7 +66,30 @@ void handleInput(const Tick &tk) {
   }
 }
 
+// Serial commands for testing the reef (see the top of this file).
+void handleSerial(float t) {
+  static char line[32];
+  static int n = 0;
+  while (Serial.available()) {
+    char ch = Serial.read();
+    if (ch != '\n' && ch != '\r') { if (n < (int)sizeof(line) - 1) line[n++] = ch; continue; }
+    line[n] = 0;
+    if (!strcmp(line, "reef")) aq.reef.print();
+    else if (!strncmp(line, "age ", 4)) { aq.reef.setAgeDays(atof(line + 4)); aq.reef.print(); }
+    else if (!strncmp(line, "time ", 5)) { char *e; uint32_t ep = strtoul(line + 5, &e, 10); aq.reef.setTime(ep, atoi(e)); }
+    else if (!strncmp(line, "trace ", 6)) trace::on = atoi(line + 6) != 0;
+    else if (!strncmp(line, "speed ", 6)) aq.reef.setSpeed(atof(line + 6));
+    else if (!strcmp(line, "reset")) { aq.reef.reset(); ESP.restart(); }
+    else if (!strncmp(line, "feed ", 5))
+      for (int i = atoi(line + 5); i > 0; i--) aq.food.spawn(160 + frand(-40, 40), frand(-6, 4), frand(-0.3f, 0.3f), frand(0.5f, 1.5f), t);
+    n = 0;
+  }
+}
+
 void simulate(const Tick &tk) {
+  uint32_t epoch; int tz;
+  if (aq.ble.takeTime(epoch, tz)) aq.reef.setTime(epoch, tz);
+  aq.reef.update(tk.now);
   aq.ble.update(tk, aq.food);
   aq.jar.update(tk, aq.pose.tiltDeg(), aq.ble.connected(), aq.food);
   aq.food.update(tk, aq.pose.tiltDeg(), aq.ripples);
@@ -74,7 +108,7 @@ void simulate(const Tick &tk) {
 
 void render(float t) {
   canvas.fillScreen(TFT_BLACK);
-  aq.scenery.draw(canvas, t);
+  aq.scenery.draw(canvas, t, aq.reef);
   aq.ripples.draw(canvas);
   aq.visitors.draw(canvas, t);
   aq.food.draw(canvas);
@@ -89,6 +123,17 @@ void render(float t) {
   canvas.pushSprite(0, 0);
 }
 
+void logTrace(uint32_t now) {
+  static uint32_t last = 0;
+  if (!trace::on || now - last < 1000) return;
+  last = now;
+  Serial.printf("T %lu R %lu %.3f %d %d %d %d %d\n", (unsigned long)now, (unsigned long)aq.reef.now(), aq.reef.ageDays(),
+                aq.fish.residentsInView(), aq.fish.targetSlots(), aq.fish.slotsUsed(), aq.visitors.present(),
+                aq.food.count());
+  aq.fish.trace(now);
+  aq.visitors.trace(now);
+}
+
 void logStats(uint32_t now) {
   if (!aq.stats.due(now)) return;
   StatsSnapshot s;
@@ -101,6 +146,8 @@ void logStats(uint32_t now) {
   s.crabState = aq.visitors.state(Visitors::CRAB);
   s.phone = aq.ble.connected(); s.bleMsgs = aq.ble.messages();
   s.bleConnects = aq.ble.connects(); s.bleDisconnects = aq.ble.disconnects();
+  s.resInView = aq.fish.residentsInView(); s.residents = aq.reef.residents();
+  s.ageDays = aq.reef.ageDays(); s.clockReal = aq.reef.clockReal();
   aq.stats.print(now, s);
 }
 
@@ -121,9 +168,10 @@ void setup() {
   Serial.printf("[aquarium] boot rot=%d flipped=%d sprite=%d imu=%d\n", aq.pose.baseRotation(), aq.pose.flipped(), ok,
                 (int)M5.Imu.getType());
 
+  aq.reef.begin();
   uint32_t now = millis();
-  aq.visitors.init(now);
-  aq.fish.init(now, aq.crowd, aq.visitors.present());
+  aq.visitors.init(now, aq.reef);
+  aq.fish.init(now, aq.crowd, aq.visitors.present(), aq.reef);
   aq.scenery.init();
   aq.ble.begin();
   Serial.printf("[aquarium] ble ready, free heap=%u\n", ESP.getFreeHeap());
@@ -138,8 +186,10 @@ void loop() {
   aq.t += k * 0.033f;
   const Tick tk = {k, aq.t, now};
 
+  handleSerial(aq.t);
   handleInput(tk);
   simulate(tk);
   render(aq.t);
   logStats(now);
+  logTrace(now);
 }

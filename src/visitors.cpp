@@ -1,18 +1,23 @@
 #include "visitors.h"
 #include "crowd.h"
 #include "food.h"
+#include "reef.h"
 #include "scenery.h"
 #include "visitor_draw.h"
 
 static constexpr uint32_t STAGGER_MS = 8000;  // minimum gap between two visitor moves
 static constexpr float HORSE_SWIM_Y = FLOOR_Y - 60;
 
-void Visitors::init(uint32_t now) {
+bool Visitors::rightWeed() const { return reef_->homeOpen(HOME_WEED_RIGHT); }
+
+void Visitors::init(uint32_t now, const Reef &reef) {
+  reef_ = &reef;
   visit_[JELLY] = {"jellyfish", V_IN, now + (uint32_t)frand(40000, 90000), 1};
   visit_[HORSE] = {"seahorse", V_IN, now + (uint32_t)frand(50000, 100000), 1};
   visit_[CRAB] = {"crab", V_OFF, now + (uint32_t)frand(15000, 40000), 1};
   jelly_ = {120, 90, 0.12f, 0, 0, 0};
   horse_ = {300, 160, 0, 0, -1, 0, 4, 0, 2, 0, 0};
+  if (!rightWeed()) { horse_.x = 60; horse_.face = 1; horse_.stalk = 1; }
   crab_ = {150, 1, 0, 0, true};
 }
 
@@ -68,7 +73,7 @@ void Visitors::schedule(uint32_t now, int fishSlots, int targetSlots) {
           break;
         case HORSE:
           horse_.x = edge; horse_.y = frand(SURFACE_Y + 60, FLOOR_Y - 40); horse_.vx = horse_.vy = 0;
-          horse_.stalk = fromRight ? 2 : (int)(esp_random() % 2);
+          horse_.stalk = fromRight && rightWeed() ? 2 : (int)(esp_random() % 2);
           horse_.mode = 1; horse_.face = v.dir; horse_.sat = 0;
           break;
         default:
@@ -146,7 +151,7 @@ void Visitors::updateHorse(const Tick &tk, FoodPool &food) {
     if (near) { tx += clampf(near->x - sx, -12, 12); ty += clampf(near->y - sy, -12, 12); }
     sp = 0.5f; a = clampf(0.15f * k, 0, 1);
     if (now > h.until && !near) {
-      int next = (h.stalk + 1 + esp_random() % 2) % 3;
+      int next = rightWeed() ? (h.stalk + 1 + esp_random() % 2) % 3 : 1 - (h.stalk % 2);
       h.stalk = next; h.mode = 1;
     }
   } else {
@@ -210,6 +215,14 @@ void Visitors::addBodies(Crowd &crowd) const {
   if (visit_[HORSE].state != V_OFF) crowd.add({horse_.x, horse_.y - 4, 9, 22, &horse_, false});
   if (visit_[JELLY].state != V_OFF) crowd.add({jelly_.x, jelly_.y + 8, 12, 18, &jelly_, false});
   if (visit_[CRAB].state != V_OFF) crowd.add({crab_.x, FLOOR_Y - 7, 15, 9, &crab_, false});
+}
+
+void Visitors::trace(uint32_t now) const {
+  static const char *names[KIND_N] = {"jellyfish", "seahorse", "crab"};
+  float xs[KIND_N] = {jelly_.x, horse_.x, crab_.x}, ys[KIND_N] = {jelly_.y, horse_.y, FLOOR_Y - 7};
+  for (int i = 0; i < KIND_N; i++)
+    if (visit_[i].state != V_OFF)
+      Serial.printf("T %lu X %s %d %.0f %.0f\n", (unsigned long)now, names[i], visit_[i].state, xs[i], ys[i]);
 }
 
 void Visitors::draw(M5Canvas &cv, float t) const {

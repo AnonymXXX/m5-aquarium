@@ -6,6 +6,7 @@
 
 class FoodPool;
 class Crowd;
+class Reef;
 
 enum VState : uint8_t { V_OFF, V_ENTER, V_IN, V_LEAVE };
 
@@ -35,13 +36,14 @@ class Visitors {
  public:
   enum Kind : uint8_t { JELLY, HORSE, CRAB, KIND_N };
 
-  void init(uint32_t now);
+  void init(uint32_t now, const Reef &reef);
   // fishSlots / targetSlots: the shared tank slot budget (a visitor takes one slot).
   void update(const Tick &tk, FoodPool &food, int fishSlots, int targetSlots);
   void addBodies(Crowd &crowd) const;
   void draw(M5Canvas &cv, float t) const;
 
   int present() const;  // entering or inside
+  void trace(uint32_t now) const;  // one T X line per visitor in the tank (see trace.h)
   VState state(Kind k) const { return visit_[k].state; }
 
  private:
@@ -51,7 +53,9 @@ class Visitors {
   void updateJelly(const Tick &tk);
   void updateHorse(const Tick &tk, FoodPool &food);
   void updateCrab(const Tick &tk, FoodPool &food);
+  bool rightWeed() const;  // stalk 2 only exists once the right seaweed home has grown
 
+  const Reef *reef_ = nullptr;
   Visit visit_[KIND_N] = {};
   uint32_t lastMove_ = 0;  // last time anyone started entering or leaving
   Jelly jelly_ = {};
