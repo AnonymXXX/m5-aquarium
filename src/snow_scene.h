@@ -59,4 +59,8 @@ class SnowScene {
   // The base is solid: its top is filled, and only the sides facing the camera are drawn.
   uint16_t top_[RING_N], bot_[RING_N], centre_ = 0;
   void drawBase(M5Canvas &cv, float ca, float sa) const;
+  // Solid bits drawn before the lines. ground: snow mounds, the lamp's pool of light, its iron
+  // plinth with snow on top. Otherwise (after the bench panels): snow on the bench and the lantern.
+  void drawSolids(M5Canvas &cv, float ca, float sa, float inten, bool ground) const;
+  float cover_ = 0.5f;         // how much snow has settled on the ground: 0 bare .. 1 full
 };

@@ -19,14 +19,24 @@ constexpr float BENCH_X = 0.28f, BENCH_Y = 0.22f, BENCH_ROT = -0.14f, BENCH_S = 
 
 // Line colours, and whether they get the dim glow line beside them.
 // C_WOOD / C_FRAME: the bench, kept warm so it stands apart from the blue lamp post.
-enum : uint8_t { C_SNOW, C_BASE, C_DRIFT, C_STONE, C_IRON, C_WOOD, C_FRAME, C_LANTERN, C_N };
-const Neon COL[C_N] = {neon(235, 245, 255), pal::Blue, neon(120, 145, 200), neon(110, 120, 150),
-                       pal::Sky, neon(255, 150, 40), neon(225, 95, 30), pal::Yellow};
-const bool GLOW[C_N] = {true, false, false, false, true, true, true, true};  // iron: the thin lamp post
+enum : uint8_t { C_SNOW, C_BASE, C_DRIFT, C_STONE, C_IRON, C_WOOD, C_FRAME, C_LANTERN, C_POLE, C_N };
+const Neon COL[C_N] = {neon(235, 245, 255), pal::Blue, neon(150, 170, 215), neon(30, 36, 52),
+                       pal::Sky, neon(255, 150, 40), neon(225, 95, 30), pal::Yellow, pal::Sky};
+const bool GLOW[C_N] = {true, false, false, false, true, true, true, true, true};
 // How much a line dims from the near to the far side of the diorama; the bench stays brighter.
-const float FADE[C_N] = {0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.25f, 0.25f, 0.5f};
+const float FADE[C_N] = {0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.25f, 0.25f, 0.5f, 0.25f};
 
 inline uint16_t swap16(uint16_t v) { return (uint16_t)((v << 8) | (v >> 8)); }
+
+struct RGB { float r, g, b; };
+uint16_t mix(RGB a, RGB b, float t) {
+  t = clampf(t, 0, 1);
+  return rgb565((uint8_t)(a.r + (b.r - a.r) * t), (uint8_t)(a.g + (b.g - a.g) * t), (uint8_t)(a.b + (b.b - a.b) * t));
+}
+constexpr RGB SNOW_THIN = {34, 40, 56}, SNOW_DEEP = {78, 90, 120}, MOUND = {120, 134, 168}, CAP = {200, 212, 235};
+// Snow mounds on the ground (turntable frame): x, y, radius x, radius y.
+constexpr float MOUNDS[][4] = {{0.72f, -0.62f, 0.16f, 0.1f}, {-0.2f, -0.72f, 0.2f, 0.09f}, {0.75f, 0.7f, 0.14f, 0.1f},
+                               {-0.8f, 0.6f, 0.12f, 0.16f}, {0.1f, -0.25f, 0.12f, 0.07f}};
 
 // Inside the base's rounded square, in turntable coordinates.
 bool onBase(float x, float y) {
@@ -128,7 +138,7 @@ void SnowScene::build() {
   octagon(0.11f, 0, C_IRON);
   octagon(0.09f, 0.14f, C_IRON);
   octagon(0.06f, 0.47f, C_IRON);
-  p[0] = {LAMP_X, LAMP_Y, 0.14f}; p[1] = {LAMP_X, LAMP_Y, LANTERN_Z - 0.09f}; line(p, 2, C_IRON);
+  p[0] = {LAMP_X, LAMP_Y, 0.14f}; p[1] = {LAMP_X, LAMP_Y, LANTERN_Z - 0.09f}; line(p, 2, C_POLE);
   {
     float zb = LANTERN_Z - 0.085f, zt = LANTERN_Z + 0.085f, rb = 0.075f * 1.414f, rt = 0.105f * 1.414f;
     P3 bot[4], top[4];
@@ -245,6 +255,7 @@ void SnowScene::update(const Tick &tk, bool near) {
     float lx = f.x * ca + f.y * sa, ly = -f.x * sa + f.y * ca;  // into turntable coordinates
     if (onBase(lx, ly)) {
       settled_[settledNext_] = {lx, ly, frand(0.6f, 1.0f)};
+      cover_ = fminf(1, cover_ + 0.00035f);  // about two minutes of snowfall to cover the ground
       settledNext_ = (settledNext_ + 1) % SETTLED_N;
     }
     f.on = false;  // missed the base: gone below the edge of the diorama
@@ -277,7 +288,7 @@ void SnowScene::print() const {
 // outline where the sides turn away. Back sides are not drawn, so nothing shows through.
 void SnowScene::drawBase(M5Canvas &cv, float ca, float sa) const {
   for (int i = 0; i < RING_N; i++) if (pd_[top_[i]] < 0 || pd_[bot_[i]] < 0) return;
-  const uint16_t topFill = rgb565(26, 32, 46);
+  const uint16_t topFill = mix(SNOW_THIN, SNOW_DEEP, cover_);  // the snow surface, deeper as it settles
   for (int i = 0; i < RING_N; i++) {
     int j = (i + 1) % RING_N;
     cv.fillTriangle(px_[centre_], py_[centre_], px_[top_[i]], py_[top_[i]], px_[top_[j]], py_[top_[j]], topFill);
@@ -310,12 +321,93 @@ void SnowScene::drawBase(M5Canvas &cv, float ca, float sa) const {
   }
 }
 
+void SnowScene::drawSolids(M5Canvas &cv, float ca, float sa, float inten, bool ground) const {
+  // Turntable point -> screen.
+  auto T = [&](float x, float y, float z, int16_t &sx, int16_t &sy) {
+    float fx, fy, d;
+    if (!project(x * ca - y * sa, x * sa + y * ca, z, fx, fy, d)) return false;
+    sx = (int16_t)lroundf(fx); sy = (int16_t)lroundf(fy);
+    return true;
+  };
+  // Filled flat ellipse (n points round cx, cy at height z).
+  auto disc = [&](float cx, float cy, float rx, float ry, float z, uint16_t col) {
+    int16_t x0, y0, xa, ya, xb, yb;
+    if (!T(cx, cy, z, x0, y0)) return;
+    const int n = 14;
+    T(cx + rx, cy, z, xa, ya);
+    for (int k = 1; k <= n; k++) {
+      float a = 6.2832f * k / n;
+      T(cx + rx * cosf(a), cy + ry * sinf(a), z, xb, yb);
+      cv.fillTriangle(x0, y0, xa, ya, xb, yb, col);
+      xa = xb; ya = yb;
+    }
+  };
+
+  float k = clampf(inten, 0, 1.3f);
+  if (ground) {
+  // Snow mounds, a little whiter than the ground, bigger as the snow settles.
+  float g = 0.6f + 0.4f * cover_;
+  uint16_t mound = mix(SNOW_DEEP, MOUND, cover_);
+  for (auto &m : MOUNDS) disc(m[0], m[1], m[2] * g, m[3] * g, 0.004f, mound);
+
+  // The lamp's pool of light on the snow (kept inside the base), warm white in the middle, and a
+  // drift round its foot.
+  disc(LAMP_X, LAMP_Y, 0.34f, 0.34f, 0.006f, mix(SNOW_DEEP, {125, 108, 86}, 0.6f * k));
+  disc(LAMP_X, LAMP_Y, 0.25f, 0.25f, 0.008f, mix(SNOW_DEEP, {170, 142, 98}, 0.7f * k));
+  disc(LAMP_X, LAMP_Y, 0.18f, 0.18f, 0.01f, mix(SNOW_DEEP, {215, 190, 140}, 0.8f * k));
+  disc(LAMP_X, LAMP_Y, 0.15f, 0.15f, 0.03f, mix(MOUND, {240, 228, 200}, 0.6f * k));  // drift at the foot
+
+  // Iron plinth: a solid octagonal block standing in the drift, with snow on top.
+  const float r0 = 0.11f, r1 = 0.09f, z1 = 0.14f;
+  int16_t bx[9], by[9], tx[9], ty[9], cx, cy;
+  for (int i = 0; i <= 8; i++) {
+    float a = (22.5f + 45 * i) * DEG_TO_RAD;
+    T(LAMP_X + r0 * cosf(a), LAMP_Y + r0 * sinf(a), 0.02f, bx[i], by[i]);
+    T(LAMP_X + r1 * cosf(a), LAMP_Y + r1 * sinf(a), z1, tx[i], ty[i]);
+  }
+  for (int i = 0; i < 8; i++) {  // all eight sides, the front ones end up on top
+    cv.fillTriangle(bx[i], by[i], bx[i + 1], by[i + 1], tx[i + 1], ty[i + 1], rgb565(28, 44, 72));
+    cv.fillTriangle(bx[i], by[i], tx[i + 1], ty[i + 1], tx[i], ty[i], rgb565(28, 44, 72));
+  }
+  T(LAMP_X, LAMP_Y, z1, cx, cy);
+  for (int i = 0; i < 8; i++) cv.fillTriangle(cx, cy, tx[i], ty[i], tx[i + 1], ty[i + 1], mix(CAP, {255, 236, 200}, 0.4f * k));
+    return;
+  }
+
+  // Snow cap on the lantern roof.
+  float zt = LANTERN_Z + 0.085f;
+  int16_t apx, apy, ex[5], ey[5];
+  T(LAMP_X, LAMP_Y, zt + 0.1f, apx, apy);
+  for (int i = 0; i <= 4; i++) {
+    float a = (45 + 90 * i) * DEG_TO_RAD;
+    T(LAMP_X + 0.2f * cosf(a), LAMP_Y + 0.2f * sinf(a), zt + 0.02f, ex[i], ey[i]);
+  }
+  for (int i = 0; i < 4; i++) cv.fillTriangle(apx, apy, ex[i], ey[i], ex[i + 1], ey[i + 1], rgb565(185, 198, 225));
+
+  // Snow lying on the bench seat and along the top of the backrest.
+  float bc = cosf(BENCH_ROT), bs = sinf(BENCH_ROT);
+  auto B = [&](float dx, float dy, float z, int16_t &sx, int16_t &sy) {
+    dx *= BENCH_S; dy *= BENCH_S; z *= BENCH_S;
+    return T(BENCH_X + dx * bc - dy * bs, BENCH_Y + dx * bs + dy * bc, z, sx, sy);
+  };
+  const float strips[2][5] = {{-0.48f, 0.46f, -0.16f, -0.02f, 0.31f}, {-0.46f, 0.44f, 0.20f, 0.24f, 0.67f}};
+  for (auto &st : strips) {
+    int16_t q[4][2];
+    B(st[0], st[2], st[4], q[0][0], q[0][1]); B(st[1], st[2], st[4], q[1][0], q[1][1]);
+    B(st[1], st[3], st[4], q[2][0], q[2][1]); B(st[0], st[3], st[4], q[3][0], q[3][1]);
+    uint16_t col = rgb565(170, 182, 210);
+    cv.fillTriangle(q[0][0], q[0][1], q[1][0], q[1][1], q[2][0], q[2][1], col);
+    cv.fillTriangle(q[0][0], q[0][1], q[2][0], q[2][1], q[3][0], q[3][1], col);
+  }
+}
+
 void SnowScene::draw(M5Canvas &cv, float) const {
   cv.fillScreen(TFT_BLACK);
   uint16_t *buf = (uint16_t *)cv.getBuffer();
   float ca = cosf(angle_), sa = sinf(angle_);
   float inten = glow_ * flicker_;
   drawBase(cv, ca, sa);
+  drawSolids(cv, ca, sa, inten, true);
 
   // Warm halo round the lantern, added on top of the base so the snow under it glows warm.
   float lwx = LAMP_X * ca - LAMP_Y * sa, lwy = LAMP_X * sa + LAMP_Y * ca;
@@ -343,6 +435,7 @@ void SnowScene::draw(M5Canvas &cv, float) const {
     cv.fillTriangle(px_[q.p[0]], py_[q.p[0]], px_[q.p[1]], py_[q.p[1]], px_[q.p[2]], py_[q.p[2]], f);
     cv.fillTriangle(px_[q.p[0]], py_[q.p[0]], px_[q.p[2]], py_[q.p[2]], px_[q.p[3]], py_[q.p[3]], f);
   }
+  drawSolids(cv, ca, sa, inten, false);
 
   // The diorama: lines further from the camera are dimmer (distance ~4.1 near .. ~6.2 far).
   for (int i = 0; i < segN_; i++) {
@@ -354,6 +447,7 @@ void SnowScene::draw(M5Canvas &cv, float) const {
     const Neon &c = COL[s.col];
     if (GLOW[s.col]) cv.drawLine(px_[s.a] + 1, py_[s.a], px_[s.b] + 1, py_[s.b], dim565(c.g, k));
     cv.drawLine(px_[s.a], py_[s.a], px_[s.b], py_[s.b], dim565(c.c, k));
+    if (s.col == C_POLE) cv.drawLine(px_[s.a] - 1, py_[s.a], px_[s.b] - 1, py_[s.b], dim565(c.c, k));  // 2 px wide
   }
   for (int i = 0; i < LEAF_N; i++) {
     const P3 &l = leaves_[i];
