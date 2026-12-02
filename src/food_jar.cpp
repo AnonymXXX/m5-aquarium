@@ -37,11 +37,6 @@ void FoodJar::onShake(const Tick &tk, bool phoneConnected, FoodPool &food) {
     food.spawn(mx + frand(-30, 30), my, frand(-1.2f, 1.2f), frand(-0.5f, 0.5f), tk.t);
 }
 
-void FoodJar::onTap(float x, const Tick &tk, FoodPool &food) {
-  for (int i = 0; i < 3 && stock_ > 0; i++, stock_--)
-    food.spawn(x + frand(-6, 6), SURFACE_Y - 12 - frand(0, 6), frand(-0.3f, 0.3f), 0, tk.t);
-}
-
 void FoodJar::draw(M5Canvas &cv) const {
   float a = angle_ * DEG_TO_RAD, ca = cosf(a), sa = sinf(a);
   auto P = [&](float lx, float ly, float &ox, float &oy) { ox = JAR_X + lx * ca - ly * sa; oy = JAR_Y + lx * sa + ly * ca; };

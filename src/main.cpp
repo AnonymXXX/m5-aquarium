@@ -1,7 +1,7 @@
 // Neon line-art aquarium for M5Stack CoreS3.
 // - Bright lines on black, meant to be viewed through a beam-splitter prism.
 // - Tilt the device: the food jar at the top tilts with it and pours past 65 degrees.
-// - Shake: a handful of food. Tap: a pinch where you touched.
+// - Shake: a handful of food. Tapping the screen does not feed.
 // - Hold the screen 1.2 s: rotate the picture 180 degrees (for mounting the prism), remembered.
 // - When the phone connects over BLE the on-screen jar hides and food comes from the phone;
 //   the phone also sets the clock.
@@ -61,11 +61,7 @@ void rebuildCrowd() {
 void handleInput(const Tick &tk) {
   if (aq.pose.update(tk.now)) aq.jar.onShake(tk, aq.ble.connected(), aq.food);
   auto td = M5.Touch.getDetail();
-  if (td.wasHold()) {
-    aq.pose.toggleFlip();
-  } else if (td.wasClicked()) {
-    aq.jar.onTap(td.x, tk, aq.food);
-  }
+  if (td.wasHold()) aq.pose.toggleFlip();
 }
 
 // Serial commands for testing the reef (see the top of this file).

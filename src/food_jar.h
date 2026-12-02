@@ -1,5 +1,5 @@
 // The on-screen food jar, used when no phone is connected: tilt the device to pour,
-// shake for a handful, tap the screen to drop a pinch where you touched.
+// shake for a handful.
 #pragma once
 #include <M5Unified.h>
 #include "config.h"
@@ -14,7 +14,6 @@ class FoodJar {
   // Frozen while a phone is connected (the phone is the jar then).
   void update(const Tick &tk, float tiltDeg, bool phoneConnected, FoodPool &food);
   void onShake(const Tick &tk, bool phoneConnected, FoodPool &food);
-  void onTap(float x, const Tick &tk, FoodPool &food);
   void draw(M5Canvas &cv) const;
 
   float angle() const { return angle_; }
