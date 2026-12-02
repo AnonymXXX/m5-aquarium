@@ -239,6 +239,38 @@ void Reef::clearFamilies() {
   saveNow();
 }
 
+namespace {
+struct Out {
+  uint8_t *b; int n, max;
+  void u8(uint32_t v) { if (n < max) b[n] = (uint8_t)v; n++; }
+  void u16(uint32_t v) { u8(v); u8(v >> 8); }
+  void u32(uint32_t v) { u16(v); u16(v >> 16); }
+};
+}  // namespace
+
+int Reef::snapshot(uint8_t *buf, int max, uint16_t inView) const {
+  Out o{buf, 0, max};
+  o.u8(0x03); o.u8(1);  // kind, layout version
+  o.u32(now()); o.u32(born_); o.u16((uint16_t)tzMin_); o.u8(clock_.real());
+  o.u8(SPECIES_N); o.u8(HOME_N); o.u8(M_N);
+  o.u8(SETTLE_VISITS); o.u8(SETTLE_BITES);
+  o.u32(HATCH_S); o.u32(GROW_S);
+  o.u16(inView); o.u16(book_);
+  for (int sp = 0; sp < SPECIES_N; sp++) {
+    const Kin &k = kin_[sp];
+    o.u16(k.visits); o.u16(k.bites); o.u8((uint8_t)k.home); o.u8(k.away); o.u16(k.grow);
+    o.u32(k.since); o.u32(k.until); o.u16(kids_[sp]); o.u8(SPECIES[sp].home); o.u8(0);
+  }
+  for (int h = 0; h < HOME_N; h++) {
+    const Nest &n = nest_[h];
+    o.u8(HOMES[h].kind); o.u8((uint8_t)(homeGrowth(h) * 100 + 0.5f));
+    o.u8(n.mate); o.u8(n.eggs); o.u8(n.fry); o.u8((uint8_t)HOMES[h].unlockDay);
+    o.u32(n.mateSince); o.u32(n.eggsAt); o.u32(n.fryBorn);
+  }
+  for (int m = 0; m < M_N; m++) o.u32(bookAt_[m]);
+  return o.n <= max ? o.n : 0;
+}
+
 void Reef::setAgeDays(float d) {
   born_ = now() - (uint32_t)(d * 86400);
   saveNow();

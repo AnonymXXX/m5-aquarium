@@ -9,6 +9,9 @@ struct rtc_date_t { int16_t year = 2000; int8_t month = 1, date = -1, weekDay = 
 struct rtc_datetime_t { rtc_date_t date; rtc_time_t time; };
 }  // namespace m5
 
+#ifdef RASTER_CANVAS
+#include "raster_canvas.h"  // tools/portraits: a canvas that really draws
+#else
 class M5Canvas {
  public:
   template <class... A> void drawLine(A...) {}
@@ -22,6 +25,7 @@ class M5Canvas {
   template <class... A> void fillRect(A...) {}
   template <class... A> void fillTriangle(A...) {}
 };
+#endif
 
 struct M5Stub {
   struct {

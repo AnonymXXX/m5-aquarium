@@ -46,6 +46,7 @@ A neon line-art aquarium on an M5Stack CoreS3, fed from your phone: tilt the 3D 
 - 点罐子任意位置就连接鱼缸，「鱼食」标签下面一行显示连接状态；鱼缸重启后自动重连。
 - 每次连上都会把手机的时间同步给鱼缸（写进 CoreS3 的 RTC），礁石按真实天数长。
 - 只能歪手机倒；读不到传感器时会显示原因。
+- 右上角「鱼的档案」：住户住了多久、长大了多少、在缸里还是出门了、有没有伴侣、几颗卵什么时候孵、小鱼长到多少、离家的小鱼有几条；常来的客人来过几次、吃过几口、还差什么才会住下；还没来过的鱼只显示剪影；奇遇册记着每个稀有瞬间第一次看到的时间，没遇到的给一句提示。轻点名字可以给鱼起名（名字只存在这台手机上）。看档案时罐子不会倒出鱼食。没连着鱼缸时显示上次读到的样子。鱼的头像就是固件里的线稿（`tools/portraits/` 生成）。
 
 ## 需要的东西
 
@@ -65,9 +66,12 @@ web/                                   鱼食罐网页（纯静态，ES modules�
     physics/jar-shape.js               罐子剖面和墙
     physics/food-sim.js                鱼食 2D 物理：倾倒、瓶口限流、盖子、自动装满
     input/tilt.js                      手机倾斜 → 一个角度
-    link/aquarium-link.js              Web Bluetooth：连接、重连、发送队列
+    link/aquarium-link.js              Web Bluetooth：连接、重连、发送队列、读档案
+    link/archive.js                    解析鱼缸发来的档案（鱼种名、家、奇遇）
     render/                            three.js：舞台、玻璃罐、鱼食、标签、背景
     ui/diagnostics.js                  读不到传感器时的诊断信息
+    ui/archive.js                      「鱼的档案」页面
+  img/fish/                            档案页的鱼头像（tools/portraits/run.sh 生成）
     main.js                            把上面接起来
   vendor/three/                        three.js r187（MIT），随项目一起发布，不依赖 CDN
 ```
@@ -92,12 +96,13 @@ platformio.ini + src/                  CoreS3 鱼缸固件
   clock.*                              真实时间：读 RTC，手机连上时校时
   device_pose.*                        机身倾斜（让下沉的鱼食晃一晃）、屏幕翻转（装棱镜用）
   scenery.*                            水面、沙地、按天数长出的家（水草、珊瑚、海葵、贝壳、礁石洞）、气泡、波纹
-  ble_link.*                           蓝牙接收手机倒来的鱼食
+  ble_link.*                           蓝牙：接收手机倒来的鱼食和时间，提供鱼的档案
   stats.*                              串口状态行
   trace.h                              行为记录的格式
 tools/
   analyze_trace.py                     分析行为记录
   sim/                                 在电脑上跑鱼的行为（run.sh、sim.cpp、stub/ 里是 Arduino / M5 的替身）
+  portraits/                           用固件的线稿给每种鱼画头像，写到 web/img/fish/（run.sh，要 macOS 的 sips）
 ```
 
 ## 编译烧录固件
@@ -178,6 +183,7 @@ python3 -m http.server 8000
 | Characteristic（write） | `a9a10002-7c3e-4f1a-9b8e-6d2f0c0a5e11` |
 | 鱼食 | 3 字节：`[0x01, 这次倒出的粒数, 落点角度 int8]` |
 | 校时 | 7 字节：`[0x02, UTC 秒数 uint32 小端, 时区分钟 int16 小端]`，连上时发一次 |
+| Characteristic（read） | `a9a10003-7c3e-4f1a-9b8e-6d2f0c0a5e11`：鱼的档案，394 字节，每秒更新；字段见 `src/ble_link.h`，解析见 `web/src/link/archive.js` |
 
 落点角度：鱼缸里落在 `160 + sin(角度) × 110` 像素处，正数往右。网页没东西倒时每秒发一次（粒数为 0），当作心跳，连续写失败两次就当作断开并自动重连。
 

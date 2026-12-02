@@ -148,6 +148,13 @@ void simulate(const Tick &tk) {
   aq.ble.update(tk, aq.food);  // food poured in the snow scene waits above the tank
   aq.night.update(tk, aq.reef);
   if (aq.night.moonlit()) aq.reef.see(M_MOON);
+  // Once a second: the archive the phone reads (fish, families, moments).
+  static uint32_t archiveAt = 0;
+  if (tk.now - archiveAt >= 1000 || !archiveAt) {
+    archiveAt = tk.now | 1;
+    uint8_t buf[Reef::SNAPSHOT_MAX];
+    aq.ble.setArchive(buf, aq.reef.snapshot(buf, sizeof(buf), aq.fish.inViewMask()));
+  }
   if (aq.scene == SCENE_SNOW) { aq.snow.update(tk, near, aq.night.level()); aq.stats.frame(false); return; }
   aq.fish.setViewer(near, tk.now);
   aq.fish.setNight(aq.night.level(), tk.now);

@@ -94,6 +94,10 @@ class Reef {
   void breed();
   // Debug (serial \"family clear\"): no mates, eggs, young or seen moments; residents stay.
   void clearFamilies();
+  // The phone's fish archive (BLE read, see ble_link.h for the layout). inView: bit per species
+  // swimming in the tank right now. Returns the length written.
+  int snapshot(uint8_t *buf, int max, uint16_t inView) const;
+  static constexpr int SNAPSHOT_MAX = 420;
 
   // Starts over: a new reef born now, only the clownfish lives here. Reboot afterwards.
   void reset();

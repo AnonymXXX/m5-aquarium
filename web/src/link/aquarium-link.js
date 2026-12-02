@@ -4,8 +4,11 @@
 // in minutes int16 LE], so the tank's clock (homes growing, residents' trips) is right.
 // A write goes out every `flushMs` while food is queued, and once per `heartbeatMs` otherwise;
 // failed heartbeats detect a dropped link faster than the OS does.
+// The fish archive is a read characteristic (see archive.js); reads and writes take turns,
+// since Android allows one GATT operation at a time.
 
 import { BLE } from '../config.js'
+import { parseArchive } from './archive.js'
 
 /** @typedef {'idle' | 'busy' | 'on' | 'retry' | 'err'} LinkState */
 
@@ -15,6 +18,8 @@ export class AquariumLink {
     this.onStatus = onStatus
     this.device = null
     this.characteristic = null
+    this.archiveChar = null
+    this.gattChain = Promise.resolve()
     this.pending = 0
     this.angle = 0
     this.writing = false
@@ -72,6 +77,7 @@ export class AquariumLink {
     const server = await this.device.gatt.connect()
     const service = await server.getPrimaryService(BLE.service)
     const characteristic = await service.getCharacteristic(BLE.characteristic)
+    this.archiveChar = await service.getCharacteristic(BLE.archive).catch(() => null) // older firmware: none
     await characteristic.writeValueWithResponse(timePacket()) // before flush() can write
     this.characteristic = characteristic
     this.writeFails = 0
@@ -83,6 +89,7 @@ export class AquariumLink {
   lost(text) {
     if (!this.device) return
     this.characteristic = null
+    this.archiveChar = null
     this.writing = false
     this.writeFails = 0
     this.setStatus('retry', text)
@@ -102,6 +109,31 @@ export class AquariumLink {
     }, ms)
   }
 
+  /**
+   * Runs one GATT operation after the ones already queued.
+   * @template T @param {() => Promise<T>} fn @returns {Promise<T>}
+   */
+  gatt(fn) {
+    const p = this.gattChain.then(fn)
+    this.gattChain = p.catch(() => {})
+    return p
+  }
+
+  /**
+   * Reads the fish archive (archive.js). Null when not connected, when the read failed, or when
+   * the tank's firmware has no archive yet (then `archiveMissing` is true).
+   */
+  async readArchive() {
+    if (!this.characteristic) return null
+    this.archiveMissing = !this.archiveChar
+    if (!this.archiveChar) return null
+    try {
+      return parseArchive(await this.gatt(() => this.archiveChar.readValue()))
+    } catch {
+      return null
+    }
+  }
+
   async flush() {
     if (!this.characteristic || this.writing) return
     const now = performance.now()
@@ -111,7 +143,8 @@ export class AquariumLink {
     this.pending -= n
     this.lastSendAt = now
     try {
-      await this.characteristic.writeValueWithResponse(new Uint8Array([1, n, this.angle & 0xff]))
+      const packet = new Uint8Array([1, n, this.angle & 0xff])
+      await this.gatt(() => this.characteristic.writeValueWithResponse(packet))
       this.writeFails = 0
       this.lastAckAt = performance.now()
     } catch {

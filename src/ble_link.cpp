@@ -5,6 +5,7 @@
 static const char *BLE_NAME = "Aquarium-S3";
 static const char *SVC_UUID = "a9a10001-7c3e-4f1a-9b8e-6d2f0c0a5e11";
 static const char *CHR_UUID = "a9a10002-7c3e-4f1a-9b8e-6d2f0c0a5e11";
+static const char *ARCHIVE_UUID = "a9a10003-7c3e-4f1a-9b8e-6d2f0c0a5e11";
 
 // NimBLE callbacks. They run on the BLE host task, so they only touch the
 // volatile / mutex-guarded fields of BleLink.
@@ -41,14 +42,43 @@ class BleCallbacks : public NimBLEServerCallbacks, public NimBLECharacteristicCa
   BleLink &link_;
 };
 
+// The phone reads the archive: hand it the latest copy from the main loop. Called once per read
+// (not again for the follow-up pieces of a long read), so the pieces always fit together.
+class ArchiveCallbacks : public NimBLECharacteristicCallbacks {
+ public:
+  explicit ArchiveCallbacks(BleLink &link) : link_(link) {}
+  void onRead(NimBLECharacteristic *c) override {
+    uint8_t buf[sizeof(link_.archive_)];
+    portENTER_CRITICAL(&link_.mux_);
+    int n = link_.archiveN_;
+    memcpy(buf, link_.archive_, n);
+    portEXIT_CRITICAL(&link_.mux_);
+    c->setValue(buf, n);
+  }
+
+ private:
+  BleLink &link_;
+};
+
+void BleLink::setArchive(const uint8_t *data, int n) {
+  if (n <= 0 || n > (int)sizeof(archive_)) return;
+  portENTER_CRITICAL(&mux_);
+  memcpy(archive_, data, n);
+  archiveN_ = n;
+  portEXIT_CRITICAL(&mux_);
+}
+
 void BleLink::begin() {
   static BleCallbacks callbacks(*this);  // lives as long as the BLE stack
+  static ArchiveCallbacks archiveCallbacks(*this);
   NimBLEDevice::init(BLE_NAME);
   NimBLEServer *srv = NimBLEDevice::createServer();
   srv->setCallbacks(&callbacks, false);
   NimBLEService *svc = srv->createService(SVC_UUID);
   NimBLECharacteristic *chr = svc->createCharacteristic(CHR_UUID, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
   chr->setCallbacks(&callbacks);
+  NimBLECharacteristic *arc = svc->createCharacteristic(ARCHIVE_UUID, NIMBLE_PROPERTY::READ, sizeof(archive_));
+  arc->setCallbacks(&archiveCallbacks);
   svc->start();
   NimBLEAdvertising *adv = NimBLEDevice::getAdvertising();
   adv->addServiceUUID(SVC_UUID);

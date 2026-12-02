@@ -106,6 +106,7 @@ class FishTank {
   int alive() const;
   int fullCount() const;
   int residentsInView() const;
+  uint16_t inViewMask() const;  // bit per species with a fish in the tank (the phone's archive)
   void trace(uint32_t now) const;  // one T F line per fish (see trace.h)
 
  private:

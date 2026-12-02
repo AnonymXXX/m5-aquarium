@@ -1,4 +1,5 @@
-// Wires the pieces together: tilt → physics → 3D, poured food → Bluetooth, jar tap → connect.
+// Wires the pieces together: tilt → physics → 3D, poured food → Bluetooth, jar tap → connect,
+// and the fish archive page on top.
 
 import * as THREE from 'three'
 import { createJarShape } from './physics/jar-shape.js'
@@ -12,6 +13,7 @@ import { createFoodModel } from './render/food-model.js'
 import { createLabel } from './render/label.js'
 import { createBackdrop } from './render/backdrop.js'
 import { createDiagnostics } from './ui/diagnostics.js'
+import { createArchive } from './ui/archive.js'
 
 const TAP_SLOP_PX = 12
 const STEP_MS = 1000 / 60
@@ -22,6 +24,7 @@ const diagnostics = createDiagnostics(document.getElementById('diag'), { sensorA
 const link = new AquariumLink()
 const shape = createJarShape()
 const sim = new FoodSim(shape, { onPour: () => link.addFood(1, landingAngle(tilt.value)) })
+const archive = createArchive(document.body, link)
 
 let stage
 try {
@@ -71,7 +74,8 @@ function loop(t) {
   backlog = Math.min(backlog + (t - (last || t)), 100)
   last = t
   while (backlog >= STEP_MS) {
-    sim.step(tilt.update(), t)
+    const value = tilt.update()
+    if (!archive.open) sim.step(value, t) // reading the archive: the jar holds still, no food spills
     backlog -= STEP_MS
   }
   if (tilt.sensorAlive()) diagnostics.hide()
@@ -91,7 +95,7 @@ requestAnimationFrame(loop)
 // Test hooks, only with ?debug in the URL.
 if (new URLSearchParams(location.search).has('debug')) {
   window.__jar = {
-    sim, tilt, link, THREE, food, coords,
+    sim, tilt, link, THREE, food, coords, archive,
     stubConnect(fn) { connect = fn },
     labelScreen: () => label.screenCenter(stage.camera),
     jarHit: (x, y) => jar.hit(x, y, stage.camera),

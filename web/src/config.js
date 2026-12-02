@@ -5,6 +5,10 @@ export const BLE = {
   deviceName: 'Aquarium-S3',
   service: 'a9a10001-7c3e-4f1a-9b8e-6d2f0c0a5e11',
   characteristic: 'a9a10002-7c3e-4f1a-9b8e-6d2f0c0a5e11',
+  /** Read: the fish archive (firmware 2026-12 and later; older tanks don't have it). */
+  archive: 'a9a10003-7c3e-4f1a-9b8e-6d2f0c0a5e11',
+  /** How often the open archive page re-reads the tank. */
+  archiveMs: 3000,
   /** How often queued food is flushed to the aquarium. */
   flushMs: 100,
   /** Heartbeat interval when nothing is being poured. */

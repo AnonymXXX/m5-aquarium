@@ -180,6 +180,12 @@ int FishTank::residentsInView() const {
   return n;
 }
 
+uint16_t FishTank::inViewMask() const {
+  uint16_t m = 0;
+  for (auto &f : fish_) if (f.on && f.state != 2) m |= 1 << f.sp;
+  return m;
+}
+
 bool FishTank::inView(int sp) const {
   for (auto &f : fish_) if (f.on && f.sp == sp) return true;
   return false;
