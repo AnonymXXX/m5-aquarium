@@ -374,7 +374,7 @@ void drawManta(const Look &k) {
 
 void drawFish(M5Canvas &cv, const Fish &f, float t) {
   const Species &c = speciesOf(f);
-  float s = f.s * f.grow;
+  float s = f.s * f.grow * f.zoom;
   float fx = clampf(fabsf(f.face), 0.2f, 1.0f);
   float d = f.face >= 0 ? 1 : -1;
   const Pen pen{cv, f.x, f.y, d * fx * s, s};

@@ -5,7 +5,7 @@
 //   tools/sim/run.sh <seed> <seconds> [plan file]
 //
 // Plan file: one "<second>:<command>" per line, the device's serial commands:
-// reef, age <days>, speed <x>, feed <n>, time <epoch> <tz>, trace 0|1.
+// reef, age <days>, speed <x>, feed <n>, time <epoch> <tz>, trace 0|1, near 0|1, knock <x> <y>.
 #include <random>
 #include "crowd.h"
 #include "far.h"
@@ -33,6 +33,7 @@ Crowd crowd;
 Ripples ripples;
 Scenery scenery;
 float t = 0;
+bool viewer = false;
 
 void rebuildCrowd() {
   crowd.clear();
@@ -46,6 +47,8 @@ void command(const char *line) {
   else if (!strncmp(line, "speed ", 6)) reef.setSpeed(atof(line + 6));
   else if (!strncmp(line, "trace ", 6)) trace::on = atoi(line + 6) != 0;
   else if (!strncmp(line, "time ", 5)) { char *e; uint32_t ep = strtoul(line + 5, &e, 10); reef.setTime(ep, atoi(e)); }
+  else if (!strncmp(line, "near ", 5)) viewer = atoi(line + 5) == 1;
+  else if (!strncmp(line, "knock ", 6)) { char *e; float x = strtof(line + 6, &e); fish.knock(x, strtof(e, nullptr), sim::nowMs); }
   else if (!strncmp(line, "feed ", 5))
     for (int i = atoi(line + 5); i > 0; i--) food.spawn(160 + frand(-40, 40), frand(-6, 4), frand(-0.3f, 0.3f), frand(0.5f, 1.5f), t);
 }
@@ -89,6 +92,7 @@ int main(int argc, char **argv) {
     t += 0.033f;
     // Same order as simulate() in src/main.cpp, without the jar, BLE and IMU.
     reef.update(tk.now);
+    fish.setViewer(viewer, tk.now);
     food.update(tk, 0, ripples);
     fish.updateRoster(tk.now, food.anySinking(), visitors.present(), crowd);
     rebuildCrowd();

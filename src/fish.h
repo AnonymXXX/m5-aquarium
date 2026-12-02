@@ -55,6 +55,16 @@ struct Fish {
   uint16_t uid;        // individual number, for the behaviour trace
   int8_t home;         // resident: index into HOMES; -1 = visitor
   float glow;          // 1 when it just settled in, fades out (a ring around it)
+  // Someone at the glass (FishTank::setViewer): 0 not interested, 1 on its way at lookAt, 2 watching.
+  uint8_t look;
+  uint32_t lookAt;     // when it starts coming over / next small move of its watching spot
+  float lx, ly;        // watching spot in front of the glass
+  float zoom;          // 1..1.12: drawn a little bigger while right at the glass
+  // A knock on the glass (FishTank::knock): flee until scaredUntil, then come back for a look.
+  uint32_t scaredUntil, curiousAt, curiousUntil;
+  float kx, ky;        // where the knock was
+  float kside;         // which side of the knock it comes back to look from (-1 / 1)
+  bool kArrived;       // got back to the knock: looks for a few seconds, then calms down
 };
 
 inline const Species &speciesOf(const Fish &f) { return SPECIES[f.sp]; }
@@ -72,6 +82,12 @@ class FishTank {
   void addBodies(Crowd &crowd) const;
   void draw(M5Canvas &cv, float t) const;
 
+  // Someone is (not) close to the screen: residents come to the glass at once, visitors more
+  // slowly and some not at all, the clownfish peeks out of its anemone.
+  void setViewer(bool near, uint32_t now);
+  // A tap on the screen: fish nearby dart away, then come back to see what it was.
+  void knock(float x, float y, uint32_t now);
+
   int slotsUsed() const;  // fish that are not leaving (each takes one tank slot)
   int targetSlots() const { return targetSlots_; }
   int alive() const;
@@ -85,6 +101,8 @@ class FishTank {
   Fish *place(int sp, bool inside, uint32_t now, const Crowd &crowd);
   bool inView(int sp) const;
   void pickTarget(Fish &f, uint32_t now, const Crowd &crowd) const;
+  void startLooking(Fish &f, uint32_t now);
+  void pickWatchSpot(Fish &f, const Crowd &crowd) const;
 
   Reef *reef_ = nullptr;
   Fish fish_[N] = {};
@@ -93,4 +111,6 @@ class FishTank {
   uint16_t nextUid_ = 1;
   uint32_t lastFoodAt_ = 0;  // last frame with food sinking
   uint32_t goneAt_[SPECIES_N] = {};  // when each species last swam out
+  bool viewer_ = false;
+  float knockX_ = 0, knockY_ = 0, knockRing_ = 0;  // ring on the glass, 1 -> 0
 };

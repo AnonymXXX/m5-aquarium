@@ -26,7 +26,7 @@ const Species SPECIES[SPECIES_N] = {
 
 // ---------- body extents ----------
 static float bodyRy(const Fish &f) {
-  float s = f.s * f.grow;
+  float s = f.s * f.grow * f.zoom;
   switch (speciesOf(f).draw) {
     case D_ANGEL: return s * 0.9f;
     case D_PUFFER: return s * 0.75f * (1 + 0.45f * f.puff);
@@ -38,7 +38,7 @@ static float bodyRy(const Fish &f) {
 
 // Half width including the tail, for overlap checks.
 static float bodyRx(const Fish &f) {
-  float s = f.s * f.grow;
+  float s = f.s * f.grow * f.zoom;
   switch (speciesOf(f).draw) {
     case D_SCHOOL: return 22;
     case D_PUFFER: return s * (0.9f + 0.35f * f.puff);
@@ -168,6 +168,7 @@ Fish *FishTank::place(int sp, bool inside, uint32_t now, const Crowd &crowd) {
   const Species &c = SPECIES[sp];
   f.s = c.s * frand(0.9f, 1.1f);
   f.grow = 1;
+  f.zoom = 1;
   f.y = zoneY(c, frand(0.2f, 0.8f));
   if (inside) {
     f.state = 1;
@@ -330,12 +331,76 @@ void FishTank::updateRoster(uint32_t now, bool foodSinking, int visitorsPresent,
   }
 }
 
+// ---------- someone at the glass ----------
+void FishTank::startLooking(Fish &f, uint32_t now) {
+  f.look = 0;
+  if (speciesOf(f).hab == H_AMBUSH) return;  // the anglerfish stays put in its lurk
+  if (f.home >= 0) f.lookAt = now + (uint32_t)frand(300, 1000);  // residents know you
+  else if (frand(0, 1) < 0.65f) f.lookAt = now + (uint32_t)frand(1500, 4000);
+  else return;  // a shy visitor
+  f.look = 1;
+}
+
+void FishTank::pickWatchSpot(Fish &f, const Crowd &crowd) const {
+  const Species &c = speciesOf(f);
+  if (c.hab == H_HOST) {  // peeks out over the top of the anemone
+    float hx = f.home >= 0 ? HOMES[f.home].x : ANEMONE_X;
+    f.lx = hx + frand(-8, 8); f.ly = FLOOR_Y - 38 - frand(0, 8);
+    return;
+  }
+  // Front and centre, spread out: the emptiest of a few spots.
+  float ry = bodyRy(f), bs = -1;
+  for (int i = 0; i < 6; i++) {
+    float x = frand(95, W - 95), y = clampf(zoneY(c, frand(0, 1)), SURFACE_Y + 40, FLOOR_Y - 50 - ry);
+    float sc = crowd.roomAt(x, y, &f);
+    if (sc > bs) { bs = sc; f.lx = x; f.ly = y; }
+  }
+}
+
+void FishTank::setViewer(bool near, uint32_t now) {
+  if (near == viewer_) return;
+  viewer_ = near;
+  if (trace::on) Serial.printf("V %lu %d\n", (unsigned long)now, near);
+  for (auto &f : fish_) {
+    if (!f.on) continue;
+    if (near) { if (f.state == 1) startLooking(f, now); }
+    else if (f.look) { if (f.look == 2) ev(f, "unlook"); f.look = 0; f.retargetAt = now; }
+  }
+}
+
+void FishTank::knock(float x, float y, uint32_t now) {
+  knockX_ = x; knockY_ = y; knockRing_ = 1;
+  if (trace::on) Serial.printf("K %lu %.0f %.0f\n", (unsigned long)now, x, y);
+  for (auto &f : fish_) {
+    if (!f.on || f.state == 2) continue;
+    float dx = f.x - x, dy = f.y - y, d = sqrtf(dx * dx + dy * dy) + 0.001f;
+    if (d > 110) continue;
+    const Species &c = speciesOf(f);
+    float kick = 2.6f * c.speed * (1 - d / 160);
+    f.vx += dx / d * kick; f.vy += dy / d * kick * 0.6f;
+    f.scaredUntil = now + (uint32_t)frand(900, 1500);
+    f.kx = x; f.ky = y; f.kside = dx >= 0 ? 1 : -1;
+    f.chasing = false; f.reactAt = 0;
+    // Then curiosity: residents soon, most visitors a bit later, some never (nor the lurking
+    // anglerfish). curiousUntil is a cap; once back it looks for 2.5-4 s.
+    if (c.hab == H_AMBUSH) f.curiousAt = 0;
+    else if (f.home >= 0) f.curiousAt = f.scaredUntil + (uint32_t)frand(400, 1200);
+    else if (frand(0, 1) < 0.75f) f.curiousAt = f.scaredUntil + (uint32_t)frand(1800, 3500);
+    else f.curiousAt = 0;
+    f.curiousUntil = f.curiousAt ? f.curiousAt + 9000 : 0;
+    f.kArrived = false;
+    ev(f, "scared", (long)d);
+  }
+}
+
 void FishTank::addBodies(Crowd &crowd) const {
   for (auto &f : fish_)
     if (f.on) crowd.add({f.x, f.y, bodyRx(f), bodyRy(f) * 1.1f + 2, &f, f.chasing});
 }
 
 void FishTank::draw(M5Canvas &cv, float t) const {
+  if (knockRing_ > 0)  // a faint ring where the glass was tapped
+    cv.drawCircle(knockX_, knockY_, 4 + (1 - knockRing_) * 18, knockRing_ > 0.5f ? pal::White.g : pal::Bubble.g);
   for (auto &f : fish_) {
     if (!f.on) continue;
     drawFish(cv, f, t);
@@ -350,17 +415,21 @@ void FishTank::draw(M5Canvas &cv, float t) const {
 void FishTank::update(const Tick &tk, FoodPool &food, const Crowd &crowd, uint32_t shakeAt) {
   const float k = tk.k;
   const uint32_t now = tk.now;
+  knockRing_ = fmaxf(0, knockRing_ - 0.07f * k);
   for (auto &f : fish_) {
     if (!f.on) continue;
     const Species &c = speciesOf(f);
     float s = f.s * f.grow;
+    bool scared = now < f.scaredUntil;
+    bool curious = !scared && f.curiousAt && now >= f.curiousAt && now < f.curiousUntil;
+    if (f.curiousUntil && now >= f.curiousUntil) { f.curiousAt = f.curiousUntil = 0; ev(f, "calm"); f.retargetAt = now; }
     float reach = c.draw == D_SCHOOL ? 0 : s;
     float d = f.face >= 0 ? 1 : -1;
     float mx = f.x + d * reach, my = f.y;  // mouth
 
     // Puffer: inflates when the tank is shaken or the anglerfish strikes close by, then slowly deflates.
     if (c.hab == H_PUFFER) {
-      bool threat = now - shakeAt < 2500;
+      bool threat = now - shakeAt < 2500 || scared;
       for (auto &g : fish_)
         if (g.on && &g != &f && speciesOf(g).hab == H_AMBUSH && g.chasing && fabsf(g.x - f.x) < 60 && fabsf(g.y - f.y) < 40) threat = true;
       f.puff += ((threat ? 1.0f : 0.0f) - f.puff) * clampf((threat ? 0.15f : 0.02f) * k, 0, 1);
@@ -375,7 +444,7 @@ void FishTank::update(const Tick &tk, FoodPool &food, const Crowd &crowd, uint32
     // Hungry fish chase food: falling pieces first (sand counts double distance);
     // fish on their way out don't bother.
     Food *best = nullptr; float bestD = 1e9f;
-    if (!f.full && f.state != 2 && f.x > 0 && f.x < W && f.puff < 0.5f) {
+    if (!f.full && f.state != 2 && !scared && f.x > 0 && f.x < W && f.puff < 0.5f) {
       for (auto &fd : food.items) {
         if (!fd.on || !fd.inWater) continue;
         float dd = (fd.x - mx) * (fd.x - mx) + (fd.y - my) * (fd.y - my);
@@ -389,6 +458,21 @@ void FishTank::update(const Tick &tk, FoodPool &food, const Crowd &crowd, uint32
       if (!f.reactAt) f.reactAt = now + (uint32_t)(c.hab == H_AMBUSH ? frand(60, 150) : frand(80, 300));
       if (now >= f.reactAt) { f.chasing = true; ev(f, "chase"); } else best = nullptr;
     }
+
+    // Coming over to the viewer: starts at lookAt, then holds a spot and shifts it now and then.
+    if (f.look && f.state == 1 && now >= f.lookAt) {
+      if (f.look == 1) { pickWatchSpot(f, crowd); ev(f, "look"); }
+      else if (speciesOf(f).hab == H_HOST) f.lx = clampf(f.lx + frand(-5, 5), ANEMONE_X - 10, ANEMONE_X + 10);
+      else {  // shift a little, it doesn't wander off
+        f.lx = clampf(f.lx + frand(-25, 25), 95, W - 95);
+        f.ly = clampf(f.ly + frand(-12, 12), SURFACE_Y + 40, FLOOR_Y - 50 - bodyRy(f));
+      }
+      f.look = 2;
+      f.lookAt = now + (uint32_t)frand(4000, 8000);
+    }
+    bool watching = f.look == 2 && f.state == 1;
+    bool attending = false;  // hovering and turned towards the glass (watching or curious)
+    float faceTo = 0;
 
     float dx, dy, dist, sp, ax, ay, a;
     if (best) {
@@ -407,6 +491,44 @@ void FishTank::update(const Tick &tk, FoodPool &food, const Crowd &crowd, uint32
       sp = 0.8f * c.speed;
       ax = dx / dist * sp; ay = sinf(f.phase * 0.2f) * 0.1f;
       a = clampf(0.04f * k, 0, 1);
+    } else if (scared) {
+      // Dart away from where the glass was knocked; the clownfish dives into its anemone.
+      if (c.hab == H_HOST) {
+        f.tx = f.home >= 0 ? HOMES[f.home].x : ANEMONE_X; f.ty = FLOOR_Y - 12;
+      } else {
+        float ex = f.x - f.kx, ey = f.y - f.ky, ed = sqrtf(ex * ex + ey * ey) + 0.001f;
+        f.tx = clampf(f.x + ex / ed * 90, 30, W - 30);
+        f.ty = clampf(f.y + ey / ed * 50, SURFACE_Y + 20, FLOOR_Y - 20);
+      }
+      dx = f.tx - f.x; dy = f.ty - f.y;
+      dist = sqrtf(dx * dx + dy * dy) + 0.001f;
+      sp = 2.0f * c.speed;
+      ax = dx / dist * sp; ay = dy / dist * sp * 0.7f;
+      a = clampf(0.15f * k, 0, 1);
+    } else if (curious || watching) {
+      // Hover close to what caught its eye: the knock, or its spot in front of the glass.
+      if (curious && c.hab == H_HOST) {  // the clownfish only peeks out of its anemone towards it
+        float hx = f.home >= 0 ? HOMES[f.home].x : ANEMONE_X;
+        f.tx = hx + clampf(f.kx - hx, -12, 12); f.ty = FLOOR_Y - 38;
+        faceTo = f.kx >= hx ? 1 : -1;
+      } else if (curious) {
+        f.tx = clampf(f.kx + f.kside * (s * 1.4f + 10), 30, W - 30);
+        f.ty = clampf(f.ky, SURFACE_Y + 20, FLOOR_Y - 20);
+        faceTo = -f.kside;
+      } else {
+        f.tx = f.lx; f.ty = f.ly;
+        faceTo = f.lx <= W / 2 ? 1 : -1;  // turned in towards the middle of the glass
+      }
+      dx = f.tx - f.x; dy = f.ty - f.y;
+      dist = sqrtf(dx * dx + dy * dy) + 0.001f;
+      sp = 1.0f * c.speed * fminf(1.0f, dist / 40.0f + 0.08f);  // normal pace there, then hover
+      ax = dx / dist * sp; ay = dy / dist * sp * 0.8f;
+      a = clampf(0.06f * k, 0, 1);
+      attending = dist < 30;
+      if (curious && attending && !f.kArrived) {
+        f.kArrived = true;
+        f.curiousUntil = min(f.curiousUntil, now + (uint32_t)frand(2500, 4000));
+      }
     } else {
       float base = (f.full ? 0.32f : 0.55f) * c.speed, acc = 0.05f;
       bool arrived = fabsf(f.tx - f.x) + fabsf(f.ty - f.y) < 12;
@@ -449,7 +571,8 @@ void FishTank::update(const Tick &tk, FoodPool &food, const Crowd &crowd, uint32
       if (crowd.repel(&f, f.x, f.y, bodyRx(f), bodyRy(f) * 1.1f + 2, sx, sy)) {
         ax += sx * 1.2f; ay += sy * 1.2f;
         a = fmaxf(a, clampf(0.1f * k, 0, 1));
-        if (f.state == 1 && f.mode == 0 && crowd.roomAt(f.tx, f.ty, &f) < 1) pickTarget(f, now, crowd);
+        if (f.state == 1 && f.mode == 0 && !scared && !curious && !watching && crowd.roomAt(f.tx, f.ty, &f) < 1)
+          pickTarget(f, now, crowd);
       }
     }
 
@@ -460,7 +583,10 @@ void FishTank::update(const Tick &tk, FoodPool &food, const Crowd &crowd, uint32
     f.y = clampf(f.y, minY, maxY);
     float margin = s + 6;
     if (f.state == 1) f.x = clampf(f.x, margin, W - margin);
-    if (f.state == 0 && f.x > margin && f.x < W - margin) f.state = 1;
+    if (f.state == 0 && f.x > margin && f.x < W - margin) {
+      f.state = 1;
+      if (viewer_) startLooking(f, now);  // swam in while someone is at the glass
+    }
     if (f.state == 2 && (f.x < -50 || f.x > W + 50)) {
       Serial.printf("[aquarium] leave %s\n", c.name);
       ev(f, "gone");
@@ -468,7 +594,13 @@ void FishTank::update(const Tick &tk, FoodPool &food, const Crowd &crowd, uint32
       f.on = false;
       continue;
     }
-    if (fabsf(f.vx) > 0.06f) f.face += ((f.vx > 0 ? 1 : -1) - f.face) * clampf(0.12f * k, 0, 1);
+    // Hovering at the glass it turns half towards you (a narrower outline); otherwise it faces
+    // where it swims.
+    // Small shifts right at the glass are sidled, still facing you.
+    if (faceTo != 0 && fabsf(f.vx) < (attending ? 0.7f : 0.3f))
+      f.face += (faceTo * (attending ? 0.5f : 1.0f) - f.face) * clampf(0.06f * k, 0, 1);
+    else if (fabsf(f.vx) > 0.06f) f.face += ((f.vx > 0 ? 1 : -1) - f.face) * clampf(0.12f * k, 0, 1);
+    f.zoom += ((watching && attending ? 1.12f : 1.0f) - f.zoom) * clampf(0.04f * k, 0, 1);
     f.phase += k * (0.18f + fabsf(f.vx) * 0.35f);
     f.chomp = fmaxf(0, f.chomp - 0.08f * k);
     f.glow = fmaxf(0, f.glow - 0.012f * k);

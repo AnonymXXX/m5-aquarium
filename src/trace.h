@@ -4,6 +4,9 @@
 //   T <ms> F <uid> <species> <R|V> <home> <state> <x> <y> <vx> <vy> <tx> <ty> <face> <sat> <appetite> <full> <chasing> <mode> <puff>
 //   T <ms> X <kind> <state> <x> <y>                     jellyfish / seahorse / crab / far-<species>
 //   E <ms> <uid> <species> <event> [detail]             enter start back settle trip leave gone chase eat full hungry
+//                                                       look unlook (viewer) scared <distance> calm (knock)
+//   V <ms> <0|1>                                        someone at the glass or not
+//   K <ms> <x> <y>                                      a knock on the glass
 #pragma once
 #include <Arduino.h>
 

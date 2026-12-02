@@ -9,6 +9,8 @@ struct StatsSnapshot {
   int jarStock, food, fullFish, aliveFish;
   int jellyState, horseState, crabState;
   bool far;  // a big animal passing in the distance
+  int psRaw, psBase;  // proximity reading and its baseline
+  bool near;          // someone at the glass
   bool phone;
   int bleMsgs, bleConnects, bleDisconnects;
   int resInView, residents;

@@ -42,12 +42,17 @@ class Fish:
 
 def parse(path):
     fish, reef, events, other = {}, [], [], []
+    viewer, knocks = [], []  # (ms, near), (ms, x, y)
     for raw in open(path, errors='replace'):
         line = re.sub(r'^\s*[\d.]+\s+', '', raw.strip())  # drop serial_test.py timestamps
         p = line.split()
         if len(p) < 3:
             continue
-        if p[0] == 'T' and p[2] == 'R' and len(p) >= 10:
+        if p[0] == 'V' and len(p) >= 3:
+            viewer.append((int(p[1]), int(p[2])))
+        elif p[0] == 'K' and len(p) >= 4:
+            knocks.append((int(p[1]), float(p[2]), float(p[3])))
+        elif p[0] == 'T' and p[2] == 'R' and len(p) >= 10:
             reef.append(dict(ms=int(p[1]), epoch=int(p[3]), age=float(p[4]), res=int(p[5]), target=int(p[6]),
                              used=int(p[7]), vis=int(p[8]), food=int(p[9])))
         elif p[0] == 'T' and p[2] == 'F' and len(p) >= 21:
@@ -63,7 +68,7 @@ def parse(path):
             e = (int(p[1]), p[4], int(p[5]) if len(p) > 5 else None)
             f.events.append(e)
             events.append((e[0], uid, p[3], e[1], e[2]))
-    return fish, reef, events, other
+    return fish, reef, events, other, viewer, knocks
 
 
 def epoch_at(reef, ms):
@@ -101,7 +106,7 @@ def fmt_t(ms, t0):
 
 
 def main(path):
-    fish, reef, events, other = parse(path)
+    fish, reef, events, other, viewer, knocks = parse(path)
     if not reef:
         sys.exit('no trace lines (turn it on with serial "trace 1")')
     t0 = reef[0]['ms']
@@ -110,6 +115,21 @@ def main(path):
 
     def issue(ms, what):
         issues.append((ms, what))
+
+    end_ms = reef[-1]['ms']
+    near_spans, on = [], None
+    for ms, v in viewer:
+        if v and on is None:
+            on = ms
+        elif not v and on is not None:
+            near_spans.append((on, ms)); on = None
+    if on is not None:
+        near_spans.append((on, end_ms))
+    # Hovering at the glass or by a knock is meant to look still.
+    attend = near_spans + [(ms, ms + 10000) for ms, _, _ in knocks]
+
+    def attending(a, b):
+        return any(a < e and b > s for s, e in attend)
 
     print(f'# Trace {span / 60:.1f} min, reef clock {reef[0]["age"]:.2f}d -> {reef[-1]["age"]:.2f}d, '
           f'{len(fish)} fish individuals\n')
@@ -146,6 +166,8 @@ def main(path):
         # stuck: barely moving for 8 s+, not chasing (anglerfish lurk on purpose: 25 s)
         lim = 25 if f.sp == 'angler' else 8
         for a, b in runs(in_tank, lambda s: math.hypot(s[6], s[7]) < 0.05 and not s[9], lim):
+            if attending(a, b):
+                continue
             issue(a, f'#{uid} {f.sp} barely moves for {(b - a) / 1000:.0f}s at x={[s for s in sm if s[0] == a][0][4]:.0f}')
         # pinned to a side wall
         for a, b in runs(in_tank, lambda s: s[4] < size + 10 or s[4] > W - size - 10, 6):
@@ -173,6 +195,12 @@ def main(path):
                 issue(a, f'#{uid} {f.sp} chased food for {(b - a) / 1000:.0f}s without a bite')
         # clownfish flit about the anemone, tetras wheel as a school and the danio darts and stops:
         # they turn a lot by design
+        # turning around while hovering at the glass (the outline narrows, it must not flip)
+        for a, b in near_spans:
+            hov = [s for s in sm if a + 3000 <= s[0] <= b and s[3] == 1 and not s[9]]
+            fl = sum(1 for x, y in zip(hov, hov[1:]) if (x[8] >= 0) != (y[8] >= 0) and abs(x[8]) < 0.7 and abs(y[8]) < 0.7)
+            if fl >= 4:
+                issue(a, f'#{uid} {f.sp} flips {fl} times while watching')
         if fpm > (40 if f.sp in ('clownfish', 'tetras') else 30 if f.sp == 'green' else 20) and view > 30:
             issue(sm[0][0], f'#{uid} {f.sp} turns around {fpm:.0f} times a minute')
         # settling: right home kind, home already grown
@@ -253,6 +281,74 @@ def main(path):
         if ys and (min(ys) < SURFACE_Y + 20 or max(ys) > FLOOR_Y - 50):
             issue(a, f'{kind} leaves the far band (y {min(ys):.0f}-{max(ys):.0f})')
     print(f'\n## Far layer\n\n- {len(passes)} passes: ' + ', '.join(f'{k[4:]} {(b - a) / 1000:.0f}s' for a, b, k in passes[:20]))
+
+    # ---- someone at the glass ----
+    def sample_at(f, ms):
+        best = None
+        for s in f.samples:
+            if s[0] <= ms + 600:
+                best = s
+            else:
+                break
+        return best if best and ms - best[0] < 1600 else None
+
+    anemone_x = HOMES[0][1]
+    if near_spans or knocks:
+        print('\n## Viewer and knocks\n')
+    for a, b in near_spans:
+        if b - a < 8000:
+            continue
+        came, delays = [], {'R': [], 'V': []}
+        for f in fish.values():
+            s0 = sample_at(f, a + 400)
+            if not s0 or s0[3] != 1:
+                continue
+            look = [e for e in f.events if e[1] == 'look' and a <= e[0] <= b]
+            if s0[1] == 'R' and f.sp != 'angler' and not look:
+                issue(a, f'#{f.uid} {f.sp} resident in view ignores the viewer')
+            if not look:
+                continue
+            delays[s0[1]].append((look[0][0] - a) / 1000)
+            # then: in front of the glass (clownfish: over its anemone) most of the time
+            hov = [s for s in f.samples if look[0][0] + 6000 <= s[0] <= b and s[3] == 1 and not s[9]]
+            if len(hov) >= 5:
+                if f.sp == 'clownfish':
+                    ok = sum(abs(s[4] - anemone_x) < 30 and s[5] < FLOOR_Y - 25 for s in hov) / len(hov)
+                else:
+                    ok = sum(80 <= s[4] <= W - 80 for s in hov) / len(hov)
+                came.append(f'{f.sp} {ok:.0%}')
+                if ok < 0.6:
+                    issue(a, f'#{f.uid} {f.sp} came to the glass but stayed only {ok:.0%} of the time')
+        avg = lambda v: f'{sum(v) / len(v):.1f}s' if v else '-'
+        print(f'- {(a - t0) / 1000:.0f}s viewer {(b - a) / 1000:.0f}s: residents come after {avg(delays["R"])}, '
+              f'visitors {avg(delays["V"])}; at the glass: {", ".join(came) or "-"}')
+    for ms, kx, ky in knocks:
+        rows = []
+        for f in fish.values():
+            sc = [e for e in f.events if e[1] == 'scared' and abs(e[0] - ms) < 50]
+            if not sc:
+                continue
+            s0, s1 = sample_at(f, ms), sample_at(f, ms + 1300)
+            if not s0 or not s1:
+                continue
+            d0, d1 = math.hypot(s0[4] - kx, s0[5] - ky), math.hypot(s1[4] - kx, s1[5] - ky)
+            if f.sp == 'clownfish':
+                if abs(s1[4] - anemone_x) > 40:
+                    issue(ms, f'#{f.uid} clownfish doesn\'t hide in its anemone when knocked')
+            elif d1 < d0 + 15 and 45 < s1[4] < W - 45 and SURFACE_Y + 25 < s1[5] < FLOOR_Y - 25:  # not cornered
+                issue(ms, f'#{f.uid} {f.sp} doesn\'t dart away from a knock ({d0:.0f} -> {d1:.0f}px)')
+            nxt = min([k[0] for k in knocks if k[0] > ms], default=10 ** 12)
+            calm = [e for e in f.events if e[1] == 'calm' and ms < e[0] < min(ms + 12000, nxt)]
+            back = None
+            if calm:
+                near = [s for s in f.samples if ms + 1500 <= s[0] <= calm[0][0]]
+                back = min((math.hypot(s[4] - kx, s[5] - ky) for s in near), default=999)
+                if f.sp == 'clownfish':  # peeks from its anemone instead
+                    back = min((abs(s[4] - anemone_x) for s in near), default=999)
+                if back > 60:
+                    issue(ms, f'#{f.uid} {f.sp} curious about a knock but comes only {back:.0f}px close')
+            rows.append(f'{f.sp} {d0:.0f}->{d1:.0f}' + (f' back {back:.0f}' if back is not None else ' (not curious)'))
+        print(f'- {(ms - t0) / 1000:.0f}s knock at {kx:.0f},{ky:.0f}: ' + ('; '.join(rows) or 'nobody near'))
 
     # ---- residents: stays and trips in reef time ----
     print('\n## Residents: stays and trips (reef clock)\n')

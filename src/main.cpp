@@ -1,7 +1,10 @@
 // Neon line-art aquarium for M5Stack CoreS3.
 // - Bright lines on black, meant to be viewed through a beam-splitter prism.
 // - Tilt the device: the food jar at the top tilts with it and pours past 65 degrees.
-// - Shake: a handful of food. Tapping the screen does not feed.
+// - Shake: a handful of food.
+// - Tap the screen, or the prism / case (tap.h): knocking on the glass. Fish nearby dart off,
+//   then come back to look.
+// - Come close to the screen (LTR-553 proximity): the fish come to the glass to see you.
 // - Hold the screen 1.2 s: rotate the picture 180 degrees (for mounting the prism), remembered.
 // - When the phone connects over BLE the on-screen jar hides and food comes from the phone;
 //   the phone also sets the clock.
@@ -10,6 +13,8 @@
 //   "feed <n>" drops n pieces of food in the middle, "time <epoch> <tz minutes>" sets the clock like
 //   the phone does, "reset" starts a new reef and reboots, "trace 1|0" turns the per-fish
 //   behaviour trace on / off (trace.h), "speed <x>" runs the reef clock x times faster.
+//   "near 1|0|auto" pretends someone is (not) at the glass, "knock <x> <y>" taps the glass,
+//   "ps" prints the proximity reading, "taplog 1|0" prints every bump the accelerometer feels.
 //
 // This file only wires the modules together; each one owns its own state.
 #include <M5Unified.h>
@@ -22,9 +27,11 @@
 #include "food.h"
 #include "food_jar.h"
 #include "neon.h"
+#include "proximity.h"
 #include "reef.h"
 #include "scenery.h"
 #include "stats.h"
+#include "tap.h"
 #include "trace.h"
 #include "visitors.h"
 
@@ -36,6 +43,8 @@ M5Canvas canvas(&M5.Display);
 
 struct Aquarium {
   Reef reef;
+  Proximity prox;  // someone in front of the tank
+  TapSensor tap;   // knocks on the prism / case
   DevicePose pose;
   BleLink ble;
   FoodJar jar;
@@ -59,8 +68,17 @@ void rebuildCrowd() {
 }
 
 void handleInput(const Tick &tk) {
-  if (aq.pose.update(tk.now)) aq.jar.onShake(tk, aq.ble.connected(), aq.food);
+  bool jolt = aq.pose.update(tk.now);
+  bool tapped = aq.tap.update(tk.now);
+  // Shaking pours a handful. With the 400 Hz tap sensor a firm knock no longer counts as a shake.
+  if (aq.tap.ok() ? aq.tap.shook() : jolt) aq.jar.onShake(tk, aq.ble.connected(), aq.food);
+  // A tap on the prism or the case knocks on the glass, on the side it came from.
+  if (tapped) {
+    int side = aq.tap.lastSide() * (aq.pose.flipped() ? -1 : 1);
+    aq.fish.knock(W / 2 - side * 60, H / 2, tk.now);
+  }
   auto td = M5.Touch.getDetail();
+  if (td.wasPressed()) aq.fish.knock(td.x, td.y, tk.now);  // a hold to flip starts with a knock too
   if (td.wasHold()) aq.pose.toggleFlip();
 }
 
@@ -73,6 +91,10 @@ void handleSerial(float t) {
     if (ch != '\n' && ch != '\r') { if (n < (int)sizeof(line) - 1) line[n++] = ch; continue; }
     line[n] = 0;
     if (!strcmp(line, "reef")) aq.reef.print();
+    else if (!strncmp(line, "near ", 5)) aq.prox.force(!strcmp(line + 5, "auto") ? -1 : atoi(line + 5));
+    else if (!strncmp(line, "knock ", 6)) { char *e; float x = strtof(line + 6, &e); aq.fish.knock(x, strtof(e, nullptr), millis()); }
+    else if (!strncmp(line, "taplog ", 7)) aq.tap.setLog(atoi(line + 7) != 0);
+    else if (!strcmp(line, "ps")) Serial.printf("[prox] raw=%d base=%d near=%d tapSamples=%lu\n", aq.prox.raw(), aq.prox.baseline(), aq.prox.near(), (unsigned long)aq.tap.samples());
     else if (!strncmp(line, "age ", 4)) { aq.reef.setAgeDays(atof(line + 4)); aq.reef.print(); }
     else if (!strncmp(line, "time ", 5)) { char *e; uint32_t ep = strtoul(line + 5, &e, 10); aq.reef.setTime(ep, atoi(e)); }
     else if (!strncmp(line, "trace ", 6)) trace::on = atoi(line + 6) != 0;
@@ -85,6 +107,7 @@ void handleSerial(float t) {
 }
 
 void simulate(const Tick &tk) {
+  aq.fish.setViewer(aq.prox.update(tk.now), tk.now);
   uint32_t epoch; int tz;
   if (aq.ble.takeTime(epoch, tz)) aq.reef.setTime(epoch, tz);
   aq.reef.update(tk.now);
@@ -146,6 +169,7 @@ void logStats(uint32_t now) {
   s.horseState = aq.visitors.state(Visitors::HORSE);
   s.crabState = aq.visitors.state(Visitors::CRAB);
   s.far = aq.far.present();
+  s.psRaw = aq.prox.raw(); s.psBase = aq.prox.baseline(); s.near = aq.prox.near();
   s.phone = aq.ble.connected(); s.bleMsgs = aq.ble.messages();
   s.bleConnects = aq.ble.connects(); s.bleDisconnects = aq.ble.disconnects();
   s.resInView = aq.fish.residentsInView(); s.residents = aq.reef.residents();
@@ -163,6 +187,8 @@ void setup() {
   M5.Display.setBrightness(200);
   M5.Touch.setHoldThresh(1200);
   aq.pose.begin();
+  aq.prox.begin();
+  aq.tap.begin();
 
   canvas.setColorDepth(16);
   canvas.setPsram(false);  // internal RAM: PSRAM drops the frame rate from ~29 to ~20 fps
